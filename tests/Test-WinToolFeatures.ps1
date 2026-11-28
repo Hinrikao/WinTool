@@ -94,12 +94,15 @@ function Invoke-WinToolFeatureClick {
         throw "Cannot click a missing control."
     }
     if ($Control -is [System.Windows.Controls.Primitives.ButtonBase]) {
-        if ([bool]$Control.IsEnabled) {
+        if (-not $Control.IsEnabled) { throw ("Cannot click disabled control " + $Control.Name) }
+        if ($Control -is [System.Windows.Controls.Button]) {
             try {
                 $peer = New-Object System.Windows.Automation.Peers.ButtonAutomationPeer($Control)
                 $pattern = $peer.GetPattern([System.Windows.Automation.Peers.PatternInterface]::Invoke)
                 if ($null -ne $pattern) {
                     $pattern.Invoke()
+                    # WPF queues the click at Input priority. Finish it before checking its effect.
+                    $Control.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::Background, [action]{})
                     return
                 }
             }
@@ -148,7 +151,7 @@ function Get-WinToolFeatureButton {
     $found = New-Object System.Collections.Generic.List[object]
     $visit = New-Object System.Collections.Generic.Queue[object]
     $visit.Enqueue($Root)
-    $seen = New-Object System.Collections.Generic.HashSet[int]
+    $seen = [System.Collections.Generic.HashSet[int]]::new()
     while ($visit.Count -gt 0) {
         $node = $visit.Dequeue()
         if ($null -eq $node) { continue }
@@ -188,7 +191,7 @@ function Get-WinToolFeatureEnglishLeftover {
     $leftover = New-Object System.Collections.Generic.List[string]
     $visit = New-Object System.Collections.Generic.Queue[object]
     $visit.Enqueue($Root)
-    $seen = New-Object System.Collections.Generic.HashSet[int]
+    $seen = [System.Collections.Generic.HashSet[int]]::new()
     while ($visit.Count -gt 0) {
         $node = $visit.Dequeue()
         if ($null -eq $node) { continue }
@@ -220,7 +223,7 @@ function Get-WinToolFeatureClippedName {
     $clipped = New-Object System.Collections.Generic.List[string]
     $visit = New-Object System.Collections.Generic.Queue[object]
     $visit.Enqueue($Root)
-    $seen = New-Object System.Collections.Generic.HashSet[int]
+    $seen = [System.Collections.Generic.HashSet[int]]::new()
     while ($visit.Count -gt 0) {
         $node = $visit.Dequeue()
         if ($null -eq $node) { continue }
@@ -320,6 +323,7 @@ $script:WinToolUiQuiet = $true
 # --- window ---
 
 $window = New-WinToolWindow
+Enable-WinToolLogPump
 $script:WinToolSessionExit = $false
 $window.Width = 1280
 $window.Height = 800
@@ -760,19 +764,24 @@ try {
         else {
             $box = $row.Checkbox
             $original = [bool]$box.IsChecked
-            $box.IsChecked = -not $original
             $script:WinToolUiConfirm = $true
-            Invoke-WinToolFeatureClick (Get-WinToolUi -Name "FeatureApply")
-            $null = Wait-WinToolFeature -TimeoutMs 180000 -Until { -not [bool]$script:WinToolState.Busy }
-            Test-WinToolFeatureUiState "Features apply"
-            $box.IsChecked = $original
-            Invoke-WinToolFeatureClick (Get-WinToolUi -Name "FeatureApply")
-            $null = Wait-WinToolFeature -TimeoutMs 180000 -Until { -not [bool]$script:WinToolState.Busy }
+            foreach ($wanted in @((-not $original), $original)) {
+                $box.IsChecked = $wanted
+                Invoke-WinToolFeatureClick (Get-WinToolUi -Name "FeatureApply")
+                $settled = Wait-WinToolFeature -TimeoutMs 180000 -Until {
+                    -not $script:WinToolState.Busy -and $null -eq $script:WinToolState.FeatureJob
+                }
+                Test-WinToolFeatureUiState "Features apply"
+                $expected = if ($wanted) { "On" } else { "Off" }
+                if (-not $settled -or $row.Status -ne $expected) {
+                    throw "TelnetClient expected $expected after applying the change, observed $($row.Status)."
+                }
+            }
             $script:WinToolUiConfirm = $null
             Add-WinToolFeatureResult -Name "Features TelnetClient" -Status "pass" -Detail "Toggled via the Features tab and restored."
         }
         Invoke-WinToolFeatureClick (Get-WinToolUi -Name "FeatureRefresh")
-        $null = Wait-WinToolFeature -TimeoutMs 180000 -Until { -not [bool]$script:WinToolState.Busy }
+        if (-not (Wait-WinToolFeature -TimeoutMs 180000 -Until { $null -eq $script:WinToolState.FeatureJob })) { throw "Feature refresh timed out." }
         Test-WinToolFeatureUiState "Features refresh"
     }
 }
@@ -946,6 +955,7 @@ try {
         Switch-WinToolView -Name $view
         $null = Wait-WinToolFeature -TimeoutMs 3000 -Until { $true }
     }
+    $window.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [action]{})
     Test-WinToolFeatureUiState "prime every view"
     if ($null -ne $script:WinToolDispatcherGaps) { $script:WinToolDispatcherGaps.Clear() }
     $clicked = 0
@@ -997,6 +1007,8 @@ try {
             # Loaded, Closing, SelectionChanged, and similar events stay unused in this pass.
             continue
         }
+        # Give input, layout and the dispatcher heartbeat a turn between simulated actions.
+        $window.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::Background, [action]{})
         $clicked++
     }
     Test-WinToolFeatureUiState "click every button"
@@ -1019,7 +1031,7 @@ catch {
 # --- Unwired buttons ---
 try {
     $wired = [System.Collections.Generic.HashSet[int]]::new()
-    foreach ($handler in @($script:WinToolUiHandlers)) {
+    foreach ($handler in $script:WinToolUiHandlers) {
         if ($null -ne $handler.Control) {
             try { [void]$wired.Add([int]$handler.Control.GetHashCode()) } catch { $null = $_.Exception.Message }
         }
@@ -1029,11 +1041,12 @@ try {
         $hash = 0
         try { $hash = [int]$control.GetHashCode() } catch { continue }
         if ($wired.Contains($hash)) { continue }
+        # A checkbox stores user input for the Apply/Save action without needing a click handler.
+        if ($control -is [System.Windows.Controls.CheckBox]) { continue }
+        if ($null -ne $control.Command) { continue }
         $name = [string]$control.Name
         if ([string]::IsNullOrWhiteSpace($name)) { $name = [string]$control.Content }
         if ([string]::IsNullOrWhiteSpace($name)) { $name = $control.GetType().Name }
-        # Dynamic row actions register as they are built; names vary by catalog.
-        if ($name -match 'Open|Fix|Install|Uninstall|Update|Repair|Enable|Disable') { continue }
         [void]$unwired.Add($name)
     }
     if ($unwired.Count -gt 0) {

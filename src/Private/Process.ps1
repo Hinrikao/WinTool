@@ -37,9 +37,24 @@ function Initialize-WinToolProcessPipe {
     $source = @"
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.Threading.Tasks;
 
 public static class WinToolProcessPipe
 {
+    public static void OpenUri(string uri, ConcurrentQueue<string[]> errors)
+    {
+        Task.Run(() => {
+            try
+            {
+                using (Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })) { }
+            }
+            catch (System.Exception error)
+            {
+                errors.Enqueue(new[] { uri, error.Message });
+            }
+        });
+    }
+
     public static void Attach(Process process, ConcurrentQueue<string> queue)
     {
         process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)

@@ -1014,6 +1014,11 @@ function Update-WinToolLogPump {
         }
     }
 
+    $linkError = $null
+    while ($script:WinToolState.LinkErrors.TryDequeue([ref]$linkError)) {
+        Write-WinToolLog -Message (Get-WinToolText "msg.could-not-open-n-n" $linkError[0] $linkError[1]) -Level "warn"
+    }
+
     $helperPlan = $script:WinToolState.HelperPlanJob
     if ($null -ne $helperPlan -and $helperPlan.Sync.Done) {
         Complete-WinToolHelperPlanJob
@@ -1241,6 +1246,7 @@ function New-WinToolWindow {
         Run = $null
         Pump = $null
         RestoreJob = $null
+        LinkErrors = [System.Collections.Concurrent.ConcurrentQueue[string[]]]::new()
         UpdateJob = $null
         InstallJob = $null
         DriverScanJob = $null

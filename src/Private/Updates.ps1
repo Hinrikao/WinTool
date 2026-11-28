@@ -136,7 +136,8 @@ function Open-WinToolUri {
         return
     }
     try {
-        Start-Process -FilePath $Uri | Out-Null
+        Initialize-WinToolProcessPipe
+        [WinToolProcessPipe]::OpenUri($Uri, $script:WinToolState.LinkErrors)
     }
     catch {
         Write-WinToolLog -Message (Get-WinToolText "msg.could-not-open-n-n" $Uri $_.Exception.Message) -Level "warn"
