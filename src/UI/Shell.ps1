@@ -922,6 +922,7 @@ function Complete-WinToolPlan {
 }
 
 function Stop-WinToolRun {
+    if ($null -ne $script:WinToolState.CancelJob) { return }
     $run = $script:WinToolState.Run
     if ($null -ne $run) {
         $run.Cancel = $true
@@ -941,13 +942,26 @@ function Stop-WinToolRun {
         }
         return
     }
-    foreach ($name in @("RestoreJob", "UpdateJob", "InstallJob", "DriverScanJob", "DriverToolJob", "HelperPlanJob")) {
-        $job = $script:WinToolState[$name]
-        if ($null -ne $job) {
-            Stop-WinToolThread -Job $job
-            $script:WinToolState[$name] = $null
-        }
+    $names = @("RestoreJob", "UpdateJob", "InstallJob", "DriverScanJob", "DriverToolJob", "HelperPlanJob")
+    $jobs = @(foreach ($name in $names) {
+        if ($null -ne $script:WinToolState[$name]) { $script:WinToolState[$name] }
+    })
+    if ($jobs.Count -gt 0) {
+        Complete-WinToolDriverScanCancel
+        # Stopping a pipeline inside Windows Update or a restore point can take
+        # seconds. Keep actions disabled until all workers have really stopped.
+        $stop = (Get-Command Stop-WinToolThread).Definition
+        $body = 'param($Sync, $Jobs)' + [Environment]::NewLine
+        $body += "function Stop-WinToolThread { " + $stop + " }" + [Environment]::NewLine
+        $body += 'try { foreach ($job in $Jobs) { Stop-WinToolThread -Job $job } } finally { $Sync.Done = $true }'
+        $script:WinToolState.CancelJob = Start-WinToolScriptJob -ScriptText $body -Argument (, $jobs)
+        foreach ($name in $names) { $script:WinToolState[$name] = $null }
+        return
     }
+    Complete-WinToolRunCancellation
+}
+
+function Complete-WinToolRunCancellation {
     $queuedTweaks = $script:WinToolState.TweakQueue
     $script:WinToolState.TweakQueue = $null
     if ($null -ne $queuedTweaks) {
@@ -965,9 +979,7 @@ function Stop-WinToolRun {
         Update-WinToolTweakCount
         Sync-WinToolHomeTweakRow
     }
-    if (Get-Command Complete-WinToolDriverScanCancel -ErrorAction SilentlyContinue) {
-        Complete-WinToolDriverScanCancel
-    }
+    if ($script:WinToolState.DriverScanCancel) { Show-WinToolDriverScanEnd }
     Sync-WinToolBusyState -Busy $false
     Sync-WinToolProgress -Value 0 -Text (Get-WinToolText "status.cancelled") -Summary "" -Indeterminate $false
     Write-WinToolLog -Message (Get-WinToolText "activity.cancelled") -Level "warn"
@@ -1014,9 +1026,21 @@ function Update-WinToolLogPump {
         }
     }
 
-    $linkError = $null
-    while ($script:WinToolState.LinkErrors.TryDequeue([ref]$linkError)) {
-        Write-WinToolLog -Message (Get-WinToolText "msg.could-not-open-n-n" $linkError[0] $linkError[1]) -Level "warn"
+    $cancel = $script:WinToolState.CancelJob
+    if ($null -ne $cancel -and $cancel.Sync.Done) {
+        Stop-WinToolThread -Job $cancel
+        $script:WinToolState.CancelJob = $null
+        Complete-WinToolRunCancellation
+    }
+
+    $result = $null
+    while ($script:WinToolState.ShellResults.TryDequeue([ref]$result)) {
+        if ([string]::IsNullOrEmpty($result[1])) {
+            Write-WinToolLog -Message (Get-WinToolText "msg.opened-n" $result[0]) -Level "info"
+        }
+        else {
+            Write-WinToolLog -Message (Get-WinToolText "msg.could-not-open-n-n" $result[0] $result[1]) -Level "warn"
+        }
     }
 
     $helperPlan = $script:WinToolState.HelperPlanJob
@@ -1246,7 +1270,7 @@ function New-WinToolWindow {
         Run = $null
         Pump = $null
         RestoreJob = $null
-        LinkErrors = [System.Collections.Concurrent.ConcurrentQueue[string[]]]::new()
+        ShellResults = [System.Collections.Concurrent.ConcurrentQueue[string[]]]::new()
         UpdateJob = $null
         InstallJob = $null
         DriverScanJob = $null

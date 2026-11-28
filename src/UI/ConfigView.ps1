@@ -437,25 +437,15 @@ function Set-WinToolPowerPlanFromList {
 }
 
 function Update-WinToolSystemView {
-    # A direct refresh stays on this thread so the status text is ready at once.
-    # Opening the tab uses Start-WinToolSystemProbe instead.
-    $script:WinToolState.SystemGeneration = [int]$script:WinToolState.SystemGeneration + 1
-    $script:WinToolState.SystemChecked = $true
-    $adapters = @()
-    try {
-        $adapters = @(Get-WinToolDnsAdapter)
-    }
-    catch {
-        Write-WinToolLog -Message (Get-WinToolText "msg.could-not-read-network-adapters-n" $_.Exception.Message) -Level "warn"
-    }
-    Set-WinToolDnsAdapterList -Adapter $adapters
-    Sync-WinToolPowerPlanStatus
+    $script:WinToolState.SystemGeneration++
+    $script:WinToolState.SystemChecked = $false
+    Start-WinToolSystemProbe -Refresh
 }
 
 function Start-WinToolSystemProbe {
-    if ($script:WinToolState.SystemChecked) { return }
-    if ($null -ne $script:WinToolState.SystemJob) { return }
-    if ($script:WinToolHomeNoJobs) { return }
+    param([switch]$Refresh)
+    if ($script:WinToolState.SystemChecked -or $null -ne $script:WinToolState.SystemJob) { return }
+    if ($script:WinToolHomeNoJobs -and -not $Refresh) { return }
     if (-not (Test-WinToolWindows)) {
         $script:WinToolState.SystemChecked = $true
         return
@@ -479,7 +469,10 @@ function Complete-WinToolSystemProbe {
     $powerError = [string]$job.Sync.PowerError
     Stop-WinToolThread -Job $job
     $script:WinToolState.SystemJob = $null
-    if ($generation -ne [int]$script:WinToolState.SystemGeneration) { return }
+    if ($generation -ne [int]$script:WinToolState.SystemGeneration) {
+        Start-WinToolSystemProbe -Refresh
+        return
+    }
     if (-not $ok) {
         Write-WinToolLog -Message (Get-WinToolText "msg.could-not-read-network-adapters-n" $errorText) -Level "warn" -Diagnostic
         return

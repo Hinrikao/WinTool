@@ -232,6 +232,10 @@ function Update-WinToolActivityList {
     }
     $filter = [string]$script:WinToolState.ActivityFilter
     if ([string]::IsNullOrWhiteSpace($filter)) { $filter = "all" }
+    $render = $script:WinToolState.ActivityRender
+    if ($null -ne $render -and $render.Filter -eq $filter) { return }
+    $script:WinToolState.ActivityRender = $null
+    $script:WinToolState.ActivityDirty = $false
     $hostPanel.Children.Clear()
     $runs = @(Get-WinToolActivityRun | Where-Object { Test-WinToolActivityRunVisible -Run $_ -Filter $filter })
     if ($runs.Count -eq 0) {
@@ -241,18 +245,57 @@ function Update-WinToolActivityList {
         $script:WinToolState.ActivityDirty = $false
         return
     }
-    $index = 0
-    foreach ($run in $runs) {
-        [void]$hostPanel.Children.Add((New-WinToolActivityRunCard -Run $run -Filter $filter -Latest ($index -eq 0)))
-        $index++
+    $script:WinToolState.ActivityRender = @{
+        Filter = $filter; Runs = $runs; Index = 0; StepIndex = 0; Card = $null
     }
-    $script:WinToolState.ActivityDirty = $false
+    if (-not $script:WinToolState.ActivityRenderQueued) {
+        $script:WinToolState.ActivityRenderQueued = $true
+        Start-WinToolIdleWork -Expression "Add-WinToolActivityRows"
+    }
+}
+
+function Add-WinToolActivityRows {
+    $script:WinToolState.ActivityRenderQueued = $false
+    $render = $script:WinToolState.ActivityRender
+    if ($null -eq $render -or $script:WinToolShuttingDown) { return }
+    if (-not $script:WinToolState.ActivityExpanded) {
+        $script:WinToolState.ActivityRender = $null
+        return
+    }
+    # Large reports can contain thousands of WPF elements. Yield to input and
+    # layout between batches, and leave the full report available for export.
+    $slice = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $run = $render.Runs[$render.Index]
+        if ($null -eq $render.Card) {
+            $render.Card = New-WinToolActivityRunCard -Run $run -Latest ($render.Index -eq 0)
+            [void](Get-WinToolUi -Name "ActivityHost").Children.Add($render.Card)
+        }
+        if ($render.StepIndex -lt $run.Steps.Count) {
+            $step = $run.Steps[$render.StepIndex]
+            $render.StepIndex++
+            if (Test-WinToolActivityStepVisible -Step $step -Filter $render.Filter) {
+                [void]$render.Card.Child.Children.Add((New-WinToolActivityStepRow -Step $step))
+            }
+        }
+        else {
+            $render.Index++
+            $render.Card = $null
+            $render.StepIndex = 0
+        }
+    } while ($render.Index -lt $render.Runs.Count -and $slice.ElapsedMilliseconds -lt 8)
+    if ($render.Index -lt $render.Runs.Count) {
+        $script:WinToolState.ActivityRenderQueued = $true
+        Start-WinToolIdleWork -Expression "Add-WinToolActivityRows"
+    }
+    else {
+        $script:WinToolState.ActivityRender = $null
+    }
 }
 
 function New-WinToolActivityRunCard {
     param(
         $Run,
-        [string]$Filter = "all",
         [bool]$Latest = $false
     )
     $card = New-WinToolCard
@@ -294,10 +337,6 @@ function New-WinToolActivityRunCard {
     [void]$titleBlock.Children.Add($counts)
     [void]$top.Children.Add($titleBlock)
     [void]$root.Children.Add($top)
-    foreach ($step in $Run.Steps) {
-        if (-not (Test-WinToolActivityStepVisible -Step $step -Filter $Filter)) { continue }
-        [void]$root.Children.Add((New-WinToolActivityStepRow -Step $step))
-    }
     $card.Child = $root
     return $card
 }

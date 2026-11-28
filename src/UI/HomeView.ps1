@@ -590,7 +590,7 @@ function Initialize-WinToolHomeView {
     Sync-WinToolHomeHeader
 
     Register-WinToolUiEvent -Control (Get-WinToolUi -Name "HomeAgain") -EventName "Click" -Name "Analyze again" -Action {
-        Start-WinToolHomeAnalysis
+        Start-WinToolHomeAnalysis -QueueChecks
     }
         Add-WinToolAdminBadgeNear -Name "HomeFixAll" -Place "Before" | Out-Null
 Register-WinToolUiEvent -Control (Get-WinToolUi -Name "HomeFixAll") -EventName "Click" -Name "Fix all" -Action {
@@ -728,6 +728,7 @@ function Start-WinToolHomeCheck {
     # Starts one check in its own runspace. Tests set WinToolHomeNoJobs and
     # feed the results through Complete-WinToolHomeCheck.
     param([Parameter(Mandatory = $true)][string]$Id)
+    if ($script:WinToolShuttingDown) { return }
     $hs = $script:WinToolState.Home
     $hs.Pending[$Id] = $true
     $hs.Results.Remove($Id)
@@ -866,7 +867,8 @@ function Add-WinToolHomeChromeStep {
 function Start-WinToolHomeAnalysis {
     param(
         [switch]$DeferTweaks,
-        [switch]$Stagger
+        [switch]$Stagger,
+        [switch]$QueueChecks
     )
     $hs = $script:WinToolState.Home
     if ($null -eq $hs -or $hs.Phase -eq "analyzing" -or $hs.Phase -eq "fixing") { return }
@@ -882,7 +884,13 @@ function Start-WinToolHomeAnalysis {
         if ($DeferTweaks -and $check.Id -eq "tweaks") { continue }
         $ids += [string]$check.Id
     }
-    if ($Stagger) {
+    if ($QueueChecks -and -not $script:WinToolHomeNoJobs) {
+        foreach ($id in $ids) {
+            $hs.Pending[$id] = $true
+            Start-WinToolIdleWork -Expression ("Start-WinToolHomeCheck -Id '" + $id + "'")
+        }
+    }
+    elseif ($Stagger) {
         $script:WinToolHomeStaggerIds = @($ids)
     }
     else {

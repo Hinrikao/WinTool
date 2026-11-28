@@ -41,16 +41,17 @@ using System.Threading.Tasks;
 
 public static class WinToolProcessPipe
 {
-    public static void OpenUri(string uri, ConcurrentQueue<string[]> errors)
+    public static void OpenShellTarget(string target, string arguments, string label, ConcurrentQueue<string[]> results)
     {
         Task.Run(() => {
             try
             {
-                using (Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })) { }
+                using (Process.Start(new ProcessStartInfo(target, arguments) { UseShellExecute = true })) { }
+                if (!string.IsNullOrEmpty(label)) { results.Enqueue(new[] { label, "" }); }
             }
             catch (System.Exception error)
             {
-                errors.Enqueue(new[] { uri, error.Message });
+                results.Enqueue(new[] { string.IsNullOrEmpty(label) ? target : label, error.Message });
             }
         });
     }

@@ -233,6 +233,12 @@ if ($null -eq $dnsProvider -or $dnsProvider.Items.Count -lt 5) {
     throw "The Config tab did not list the DNS providers."
 }
 Update-WinToolSystemView
+$probeTime = [Diagnostics.Stopwatch]::StartNew()
+while ($null -ne $script:WinToolState.SystemJob) {
+    if ($probeTime.Elapsed.TotalSeconds -gt 60) { throw "Timed out reading network adapters and power plans." }
+    if ($script:WinToolState.SystemJob.Sync.Done) { Complete-WinToolSystemProbe }
+    else { Start-Sleep -Milliseconds 50 }
+}
 if ([string]::IsNullOrWhiteSpace([string]$window.FindName("PowerPlanStatus").Text) -or $window.FindName("PowerPlanStatus").Text -eq "Checking...") {
     throw "The power plan status was not read."
 }

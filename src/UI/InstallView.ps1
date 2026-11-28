@@ -660,8 +660,8 @@ function Open-WinToolApp {
         return
     }
     try {
-        Start-Process -FilePath "explorer.exe" -ArgumentList ("shell:AppsFolder\" + $launchId)
-        Write-WinToolLog -Message ((Get-WinToolText "msg.opened-n") -f [string]$Row.Name) -Level "info"
+        Initialize-WinToolProcessPipe
+        [WinToolProcessPipe]::OpenShellTarget("explorer.exe", ("shell:AppsFolder\" + $launchId), [string]$Row.Name, $script:WinToolState.ShellResults)
     }
     catch {
         Write-WinToolLog -Message ((Get-WinToolText "msg.could-not-open-n-n") -f [string]$Row.Name, $_.Exception.Message) -Level "warn"

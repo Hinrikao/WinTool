@@ -14952,16 +14952,17 @@ using System.Threading.Tasks;
 
 public static class WinToolProcessPipe
 {
-    public static void OpenUri(string uri, ConcurrentQueue<string[]> errors)
+    public static void OpenShellTarget(string target, string arguments, string label, ConcurrentQueue<string[]> results)
     {
         Task.Run(() => {
             try
             {
-                using (Process.Start(new ProcessStartInfo(uri) { UseShellExecute = true })) { }
+                using (Process.Start(new ProcessStartInfo(target, arguments) { UseShellExecute = true })) { }
+                if (!string.IsNullOrEmpty(label)) { results.Enqueue(new[] { label, "" }); }
             }
             catch (System.Exception error)
             {
-                errors.Enqueue(new[] { uri, error.Message });
+                results.Enqueue(new[] { string.IsNullOrEmpty(label) ? target : label, error.Message });
             }
         });
     }
@@ -21439,7 +21440,7 @@ function Open-WinToolUri {
     }
     try {
         Initialize-WinToolProcessPipe
-        [WinToolProcessPipe]::OpenUri($Uri, $script:WinToolState.LinkErrors)
+        [WinToolProcessPipe]::OpenShellTarget($Uri, "", "", $script:WinToolState.ShellResults)
     }
     catch {
         Write-WinToolLog -Message (Get-WinToolText "msg.could-not-open-n-n" $Uri $_.Exception.Message) -Level "warn"
@@ -27949,6 +27950,10 @@ function Update-WinToolActivityList {
     }
     $filter = [string]$script:WinToolState.ActivityFilter
     if ([string]::IsNullOrWhiteSpace($filter)) { $filter = "all" }
+    $render = $script:WinToolState.ActivityRender
+    if ($null -ne $render -and $render.Filter -eq $filter) { return }
+    $script:WinToolState.ActivityRender = $null
+    $script:WinToolState.ActivityDirty = $false
     $hostPanel.Children.Clear()
     $runs = @(Get-WinToolActivityRun | Where-Object { Test-WinToolActivityRunVisible -Run $_ -Filter $filter })
     if ($runs.Count -eq 0) {
@@ -27958,18 +27963,57 @@ function Update-WinToolActivityList {
         $script:WinToolState.ActivityDirty = $false
         return
     }
-    $index = 0
-    foreach ($run in $runs) {
-        [void]$hostPanel.Children.Add((New-WinToolActivityRunCard -Run $run -Filter $filter -Latest ($index -eq 0)))
-        $index++
+    $script:WinToolState.ActivityRender = @{
+        Filter = $filter; Runs = $runs; Index = 0; StepIndex = 0; Card = $null
     }
-    $script:WinToolState.ActivityDirty = $false
+    if (-not $script:WinToolState.ActivityRenderQueued) {
+        $script:WinToolState.ActivityRenderQueued = $true
+        Start-WinToolIdleWork -Expression "Add-WinToolActivityRows"
+    }
+}
+
+function Add-WinToolActivityRows {
+    $script:WinToolState.ActivityRenderQueued = $false
+    $render = $script:WinToolState.ActivityRender
+    if ($null -eq $render -or $script:WinToolShuttingDown) { return }
+    if (-not $script:WinToolState.ActivityExpanded) {
+        $script:WinToolState.ActivityRender = $null
+        return
+    }
+    # Large reports can contain thousands of WPF elements. Yield to input and
+    # layout between batches, and leave the full report available for export.
+    $slice = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $run = $render.Runs[$render.Index]
+        if ($null -eq $render.Card) {
+            $render.Card = New-WinToolActivityRunCard -Run $run -Latest ($render.Index -eq 0)
+            [void](Get-WinToolUi -Name "ActivityHost").Children.Add($render.Card)
+        }
+        if ($render.StepIndex -lt $run.Steps.Count) {
+            $step = $run.Steps[$render.StepIndex]
+            $render.StepIndex++
+            if (Test-WinToolActivityStepVisible -Step $step -Filter $render.Filter) {
+                [void]$render.Card.Child.Children.Add((New-WinToolActivityStepRow -Step $step))
+            }
+        }
+        else {
+            $render.Index++
+            $render.Card = $null
+            $render.StepIndex = 0
+        }
+    } while ($render.Index -lt $render.Runs.Count -and $slice.ElapsedMilliseconds -lt 8)
+    if ($render.Index -lt $render.Runs.Count) {
+        $script:WinToolState.ActivityRenderQueued = $true
+        Start-WinToolIdleWork -Expression "Add-WinToolActivityRows"
+    }
+    else {
+        $script:WinToolState.ActivityRender = $null
+    }
 }
 
 function New-WinToolActivityRunCard {
     param(
         $Run,
-        [string]$Filter = "all",
         [bool]$Latest = $false
     )
     $card = New-WinToolCard
@@ -28011,10 +28055,6 @@ function New-WinToolActivityRunCard {
     [void]$titleBlock.Children.Add($counts)
     [void]$top.Children.Add($titleBlock)
     [void]$root.Children.Add($top)
-    foreach ($step in $Run.Steps) {
-        if (-not (Test-WinToolActivityStepVisible -Step $step -Filter $Filter)) { continue }
-        [void]$root.Children.Add((New-WinToolActivityStepRow -Step $step))
-    }
     $card.Child = $root
     return $card
 }
@@ -28836,8 +28876,8 @@ function Open-WinToolApp {
         return
     }
     try {
-        Start-Process -FilePath "explorer.exe" -ArgumentList ("shell:AppsFolder\" + $launchId)
-        Write-WinToolLog -Message ((Get-WinToolText "msg.opened-n") -f [string]$Row.Name) -Level "info"
+        Initialize-WinToolProcessPipe
+        [WinToolProcessPipe]::OpenShellTarget("explorer.exe", ("shell:AppsFolder\" + $launchId), [string]$Row.Name, $script:WinToolState.ShellResults)
     }
     catch {
         Write-WinToolLog -Message ((Get-WinToolText "msg.could-not-open-n-n") -f [string]$Row.Name, $_.Exception.Message) -Level "warn"
@@ -34919,25 +34959,15 @@ function Set-WinToolPowerPlanFromList {
 }
 
 function Update-WinToolSystemView {
-    # A direct refresh stays on this thread so the status text is ready at once.
-    # Opening the tab uses Start-WinToolSystemProbe instead.
-    $script:WinToolState.SystemGeneration = [int]$script:WinToolState.SystemGeneration + 1
-    $script:WinToolState.SystemChecked = $true
-    $adapters = @()
-    try {
-        $adapters = @(Get-WinToolDnsAdapter)
-    }
-    catch {
-        Write-WinToolLog -Message (Get-WinToolText "msg.could-not-read-network-adapters-n" $_.Exception.Message) -Level "warn"
-    }
-    Set-WinToolDnsAdapterList -Adapter $adapters
-    Sync-WinToolPowerPlanStatus
+    $script:WinToolState.SystemGeneration++
+    $script:WinToolState.SystemChecked = $false
+    Start-WinToolSystemProbe -Refresh
 }
 
 function Start-WinToolSystemProbe {
-    if ($script:WinToolState.SystemChecked) { return }
-    if ($null -ne $script:WinToolState.SystemJob) { return }
-    if ($script:WinToolHomeNoJobs) { return }
+    param([switch]$Refresh)
+    if ($script:WinToolState.SystemChecked -or $null -ne $script:WinToolState.SystemJob) { return }
+    if ($script:WinToolHomeNoJobs -and -not $Refresh) { return }
     if (-not (Test-WinToolWindows)) {
         $script:WinToolState.SystemChecked = $true
         return
@@ -34961,7 +34991,10 @@ function Complete-WinToolSystemProbe {
     $powerError = [string]$job.Sync.PowerError
     Stop-WinToolThread -Job $job
     $script:WinToolState.SystemJob = $null
-    if ($generation -ne [int]$script:WinToolState.SystemGeneration) { return }
+    if ($generation -ne [int]$script:WinToolState.SystemGeneration) {
+        Start-WinToolSystemProbe -Refresh
+        return
+    }
     if (-not $ok) {
         Write-WinToolLog -Message (Get-WinToolText "msg.could-not-read-network-adapters-n" $errorText) -Level "warn" -Diagnostic
         return
@@ -35665,7 +35698,7 @@ function Initialize-WinToolHomeView {
     Sync-WinToolHomeHeader
 
     Register-WinToolUiEvent -Control (Get-WinToolUi -Name "HomeAgain") -EventName "Click" -Name "Analyze again" -Action {
-        Start-WinToolHomeAnalysis
+        Start-WinToolHomeAnalysis -QueueChecks
     }
         Add-WinToolAdminBadgeNear -Name "HomeFixAll" -Place "Before" | Out-Null
 Register-WinToolUiEvent -Control (Get-WinToolUi -Name "HomeFixAll") -EventName "Click" -Name "Fix all" -Action {
@@ -35803,6 +35836,7 @@ function Start-WinToolHomeCheck {
     # Starts one check in its own runspace. Tests set WinToolHomeNoJobs and
     # feed the results through Complete-WinToolHomeCheck.
     param([Parameter(Mandatory = $true)][string]$Id)
+    if ($script:WinToolShuttingDown) { return }
     $hs = $script:WinToolState.Home
     $hs.Pending[$Id] = $true
     $hs.Results.Remove($Id)
@@ -35941,7 +35975,8 @@ function Add-WinToolHomeChromeStep {
 function Start-WinToolHomeAnalysis {
     param(
         [switch]$DeferTweaks,
-        [switch]$Stagger
+        [switch]$Stagger,
+        [switch]$QueueChecks
     )
     $hs = $script:WinToolState.Home
     if ($null -eq $hs -or $hs.Phase -eq "analyzing" -or $hs.Phase -eq "fixing") { return }
@@ -35957,7 +35992,13 @@ function Start-WinToolHomeAnalysis {
         if ($DeferTweaks -and $check.Id -eq "tweaks") { continue }
         $ids += [string]$check.Id
     }
-    if ($Stagger) {
+    if ($QueueChecks -and -not $script:WinToolHomeNoJobs) {
+        foreach ($id in $ids) {
+            $hs.Pending[$id] = $true
+            Start-WinToolIdleWork -Expression ("Start-WinToolHomeCheck -Id '" + $id + "'")
+        }
+    }
+    elseif ($Stagger) {
         $script:WinToolHomeStaggerIds = @($ids)
     }
     else {
@@ -37138,6 +37179,7 @@ function Complete-WinToolPlan {
 }
 
 function Stop-WinToolRun {
+    if ($null -ne $script:WinToolState.CancelJob) { return }
     $run = $script:WinToolState.Run
     if ($null -ne $run) {
         $run.Cancel = $true
@@ -37157,13 +37199,26 @@ function Stop-WinToolRun {
         }
         return
     }
-    foreach ($name in @("RestoreJob", "UpdateJob", "InstallJob", "DriverScanJob", "DriverToolJob", "HelperPlanJob")) {
-        $job = $script:WinToolState[$name]
-        if ($null -ne $job) {
-            Stop-WinToolThread -Job $job
-            $script:WinToolState[$name] = $null
-        }
+    $names = @("RestoreJob", "UpdateJob", "InstallJob", "DriverScanJob", "DriverToolJob", "HelperPlanJob")
+    $jobs = @(foreach ($name in $names) {
+        if ($null -ne $script:WinToolState[$name]) { $script:WinToolState[$name] }
+    })
+    if ($jobs.Count -gt 0) {
+        Complete-WinToolDriverScanCancel
+        # Stopping a pipeline inside Windows Update or a restore point can take
+        # seconds. Keep actions disabled until all workers have really stopped.
+        $stop = (Get-Command Stop-WinToolThread).Definition
+        $body = 'param($Sync, $Jobs)' + [Environment]::NewLine
+        $body += "function Stop-WinToolThread { " + $stop + " }" + [Environment]::NewLine
+        $body += 'try { foreach ($job in $Jobs) { Stop-WinToolThread -Job $job } } finally { $Sync.Done = $true }'
+        $script:WinToolState.CancelJob = Start-WinToolScriptJob -ScriptText $body -Argument (, $jobs)
+        foreach ($name in $names) { $script:WinToolState[$name] = $null }
+        return
     }
+    Complete-WinToolRunCancellation
+}
+
+function Complete-WinToolRunCancellation {
     $queuedTweaks = $script:WinToolState.TweakQueue
     $script:WinToolState.TweakQueue = $null
     if ($null -ne $queuedTweaks) {
@@ -37181,9 +37236,7 @@ function Stop-WinToolRun {
         Update-WinToolTweakCount
         Sync-WinToolHomeTweakRow
     }
-    if (Get-Command Complete-WinToolDriverScanCancel -ErrorAction SilentlyContinue) {
-        Complete-WinToolDriverScanCancel
-    }
+    if ($script:WinToolState.DriverScanCancel) { Show-WinToolDriverScanEnd }
     Sync-WinToolBusyState -Busy $false
     Sync-WinToolProgress -Value 0 -Text (Get-WinToolText "status.cancelled") -Summary "" -Indeterminate $false
     Write-WinToolLog -Message (Get-WinToolText "activity.cancelled") -Level "warn"
@@ -37230,9 +37283,21 @@ function Update-WinToolLogPump {
         }
     }
 
-    $linkError = $null
-    while ($script:WinToolState.LinkErrors.TryDequeue([ref]$linkError)) {
-        Write-WinToolLog -Message (Get-WinToolText "msg.could-not-open-n-n" $linkError[0] $linkError[1]) -Level "warn"
+    $cancel = $script:WinToolState.CancelJob
+    if ($null -ne $cancel -and $cancel.Sync.Done) {
+        Stop-WinToolThread -Job $cancel
+        $script:WinToolState.CancelJob = $null
+        Complete-WinToolRunCancellation
+    }
+
+    $result = $null
+    while ($script:WinToolState.ShellResults.TryDequeue([ref]$result)) {
+        if ([string]::IsNullOrEmpty($result[1])) {
+            Write-WinToolLog -Message (Get-WinToolText "msg.opened-n" $result[0]) -Level "info"
+        }
+        else {
+            Write-WinToolLog -Message (Get-WinToolText "msg.could-not-open-n-n" $result[0] $result[1]) -Level "warn"
+        }
     }
 
     $helperPlan = $script:WinToolState.HelperPlanJob
@@ -37462,7 +37527,7 @@ function New-WinToolWindow {
         Run = $null
         Pump = $null
         RestoreJob = $null
-        LinkErrors = [System.Collections.Concurrent.ConcurrentQueue[string[]]]::new()
+        ShellResults = [System.Collections.Concurrent.ConcurrentQueue[string[]]]::new()
         UpdateJob = $null
         InstallJob = $null
         DriverScanJob = $null
