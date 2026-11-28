@@ -226,6 +226,9 @@ function Exit-WinToolUiWork {
     param([datetime]$Started, [string]$Name)
     if ($null -ne $Started -and -not [string]::IsNullOrWhiteSpace($Name)) {
         $elapsed = [int]((Get-Date) - $Started).TotalMilliseconds
+        if ($script:WinToolTraceSlowUi -and $elapsed -gt 120) {
+            [Console]::WriteLine(("UI work: {0} ({1} ms)" -f $Name, $elapsed))
+        }
         if ($Name.StartsWith("ui.") -and $elapsed -lt 50) {
             # Frequent UI ticks would drown the phase table.
         }

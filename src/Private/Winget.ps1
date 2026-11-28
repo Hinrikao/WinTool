@@ -204,7 +204,7 @@ function Get-WinToolAppDetectionScript {
     # to stderr would then abort the whole check. Every step is written to
     # $Sync.Log so the window can put it in the log files.
     $scriptText = @'
-param($Sync, $Candidates, $ExportPath)
+param($Sync, $Candidates, $ExportPath, $Catalog, $TerminalIds)
 $ErrorActionPreference = "Continue"
 $log = New-Object System.Collections.Generic.List[string]
 $Sync.Log = $log
@@ -299,6 +299,16 @@ try {
     $upgradeArgs = @("upgrade") + $common
     $Sync.UpgradeText = (& $winget @upgradeArgs 2>&1 | ForEach-Object { [string]$_ }) -join "`n"
     $log.Add(("winget upgrade exited with {0}." -f $LASTEXITCODE))
+    if ($null -ne $Catalog) {
+        $ids = @()
+        try { $ids = @(ConvertFrom-WinToolWingetExport -Text $Sync.ExportText) }
+        catch { $log.Add("Could not read the winget export: " + $_.Exception.Message) }
+        $Sync.ExportIds = $ids
+        $Sync.AppState = Get-WinToolDetectedAppState -App $Catalog -InstalledId $ids -UpgradeText $Sync.UpgradeText -ListText $Sync.ListText -DisplayName $Sync.DisplayNames -StartApp $Sync.StartApps
+        $Sync.TerminalInstalled = @(Find-WinToolWingetIdInText -Text $Sync.ListText -KnownId $TerminalIds)
+        $Sync.TerminalUpdates = @(Find-WinToolWingetIdInText -Text $Sync.UpgradeText -KnownId $TerminalIds)
+        $Sync.LocalPackages = Update-WinToolLocalPackageCache
+    }
     $Sync.Ok = $true
 }
 catch {

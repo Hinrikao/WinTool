@@ -950,11 +950,10 @@ function Stop-WinToolRun {
         Complete-WinToolDriverScanCancel
         # Stopping a pipeline inside Windows Update or a restore point can take
         # seconds. Keep actions disabled until all workers have really stopped.
-        $stop = (Get-Command Stop-WinToolThread).Definition
-        $body = 'param($Sync, $Jobs)' + [Environment]::NewLine
-        $body += "function Stop-WinToolThread { " + $stop + " }" + [Environment]::NewLine
-        $body += 'try { foreach ($job in $Jobs) { Stop-WinToolThread -Job $job } } finally { $Sync.Done = $true }'
-        $script:WinToolState.CancelJob = Start-WinToolScriptJob -ScriptText $body -Argument (, $jobs)
+        $body = 'param($Sync, $Jobs)
+            try { foreach ($job in $Jobs) { Stop-WinToolThread -Job $job } }
+            finally { $Sync.Done = $true }'
+        $script:WinToolState.CancelJob = Start-WinToolScriptJob -ScriptText $body -Argument (, $jobs) -FunctionName "Stop-WinToolThread"
         foreach ($name in $names) { $script:WinToolState[$name] = $null }
         return
     }

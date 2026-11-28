@@ -336,14 +336,25 @@ function Invoke-WinToolPlan {
 function Start-WinToolScriptJob {
     param(
         [Parameter(Mandatory = $true)][string]$ScriptText,
-        [object[]]$Argument
+        [object[]]$Argument,
+        [string[]]$FunctionName = @()
     )
     $sync = [hashtable]::Synchronized(@{
         Done = $false
         Ok = $false
         Error = $null
     })
-    $runspace = [runspacefactory]::CreateRunspace()
+    if ($FunctionName.Count -gt 0) {
+        $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+        foreach ($name in $FunctionName) {
+            $command = Get-Item -LiteralPath ("Function:" + $name) -ErrorAction Stop
+            $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($name, $command.Definition))
+        }
+        $runspace = [runspacefactory]::CreateRunspace($state)
+    }
+    else {
+        $runspace = [runspacefactory]::CreateRunspace()
+    }
     $runspace.ApartmentState = "STA"
     $runspace.Open()
     $powershell = [powershell]::Create()

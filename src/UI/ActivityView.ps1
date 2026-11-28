@@ -250,11 +250,11 @@ function Update-WinToolActivityList {
     }
     if (-not $script:WinToolState.ActivityRenderQueued) {
         $script:WinToolState.ActivityRenderQueued = $true
-        Start-WinToolIdleWork -Expression "Add-WinToolActivityRows"
+        Start-WinToolIdleWork -Expression "Add-WinToolActivityBatch"
     }
 }
 
-function Add-WinToolActivityRows {
+function Add-WinToolActivityBatch {
     $script:WinToolState.ActivityRenderQueued = $false
     $render = $script:WinToolState.ActivityRender
     if ($null -eq $render -or $script:WinToolShuttingDown) { return }
@@ -286,7 +286,7 @@ function Add-WinToolActivityRows {
     } while ($render.Index -lt $render.Runs.Count -and $slice.ElapsedMilliseconds -lt 8)
     if ($render.Index -lt $render.Runs.Count) {
         $script:WinToolState.ActivityRenderQueued = $true
-        Start-WinToolIdleWork -Expression "Add-WinToolActivityRows"
+        Start-WinToolIdleWork -Expression "Add-WinToolActivityBatch"
     }
     else {
         $script:WinToolState.ActivityRender = $null

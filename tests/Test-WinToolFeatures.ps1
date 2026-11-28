@@ -958,6 +958,7 @@ try {
     $window.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [action]{})
     Test-WinToolFeatureUiState "prime every view"
     if ($null -ne $script:WinToolDispatcherGaps) { $script:WinToolDispatcherGaps.Clear() }
+    $script:WinToolTraceSlowUi = $true
     $clicked = 0
     $skipName = @(
         "Close WinTool",
@@ -1032,6 +1033,8 @@ try {
 catch {
     Add-WinToolFeatureResult -Name "UI automation (every button)" -Status "fail" -Detail $_.Exception.Message
 }
+
+$script:WinToolTraceSlowUi = $false
 
 # --- Unwired buttons ---
 try {

@@ -684,7 +684,18 @@ function Start-WinToolAppDetection {
     Set-WinToolAppStatus -Text "Checking installed apps..."
     Write-WinToolLog -Message ("Installed apps: checking with winget. Candidates: " + ($candidates -join "; ")) -Level "info" -Diagnostic
     $exportPath = Join-Path ([System.IO.Path]::GetTempPath()) ("WinTool-installed-" + [guid]::NewGuid().ToString("N") + ".json")
-    $job = Start-WinToolScriptJob -ScriptText (Get-WinToolAppDetectionScript) -Argument @($candidates, $exportPath)
+    # The worker receives plain catalog data, never WPF controls.
+    $catalog = @($script:WinToolState.AppRows | Select-Object WingetId, Name, DetectNames)
+    $terminalIds = @(Get-WinToolTerminalWingetId)
+    $functions = @(
+        "Import-WinToolAppxModule", "ConvertFrom-WinToolWingetExport", "Get-WinToolNote",
+        "Get-WinToolDetectedAppState", "Resolve-WinToolAppState", "Find-WinToolWingetIdInText",
+        "Get-WinToolTruncatedIdPrefix", "Find-WinToolAppByName", "ConvertTo-WinToolAppNameKey",
+        "Resolve-WinToolAppLaunchId", "Update-WinToolLocalPackageCache", "Get-WinToolPackageCache",
+        "New-WinToolPackageCache", "New-WinToolIdSet", "Get-WinToolDefaultModuleRoot",
+        "Get-WinToolModuleFolderVersion", "ConvertTo-WinToolModuleVersion", "Get-WinToolModuleCacheKey"
+    )
+    $job = Start-WinToolScriptJob -ScriptText (Get-WinToolAppDetectionScript) -Argument @($candidates, $exportPath, $catalog, $terminalIds) -FunctionName $functions
     $job | Add-Member -NotePropertyName Started -NotePropertyValue ([DateTime]::UtcNow)
     $script:WinToolState.DetectJob = $job
 }
@@ -722,14 +733,8 @@ function Complete-WinToolAppDetection {
     }
     $ok = [bool]$job.Sync.Ok
     $errorMessage = [string]$job.Sync.Error
-    $exportText = [string]$job.Sync.ExportText
     $listText = [string]$job.Sync.ListText
-    $upgradeText = [string]$job.Sync.UpgradeText
     $winget = [string]$job.Sync.Winget
-    $displayNames = @()
-    if ($null -ne $job.Sync.DisplayNames) {
-        $displayNames = [string[]]$job.Sync.DisplayNames
-    }
     Write-WinToolDetectionLog -Job $job
     Stop-WinToolThread -Job $job
     $script:WinToolState.DetectJob = $null
@@ -745,22 +750,11 @@ function Complete-WinToolAppDetection {
     if (-not [string]::IsNullOrWhiteSpace($winget)) {
         $script:WinToolWingetWorking = $winget
     }
-    $installedIds = @()
-    try {
-        $installedIds = @(ConvertFrom-WinToolWingetExport -Text $exportText)
-    }
-    catch {
-        Write-WinToolLog -Message ((Get-WinToolText "msg.installed-apps-could-not-read-the-winget-export-file-n") -f $_.Exception.Message) -Level "warn" -Diagnostic
-    }
+    $installedIds = @($job.Sync.ExportIds)
     Write-WinToolLog -Message ((Get-WinToolText "msg.installed-apps-winget-export-listed-n-packages") -f $installedIds.Count) -Level "info" -Diagnostic
-    $counts = Set-WinToolAppState -InstalledId $installedIds -UpgradeText $upgradeText -ListText $listText -DisplayName $displayNames
-    $known = @(Get-WinToolTerminalWingetId)
-    $fromList = @()
-    $fromUpgrade = @()
-    if ($known.Count -gt 0) {
-        $fromList = @(Find-WinToolWingetIdInText -Text $listText -KnownId $known)
-        $fromUpgrade = @(Find-WinToolWingetIdInText -Text $upgradeText -KnownId $known)
-    }
+    $counts = Set-WinToolAppState -State $job.Sync.AppState
+    $fromList = @($job.Sync.TerminalInstalled)
+    $fromUpgrade = @($job.Sync.TerminalUpdates)
     $allInstalled = New-Object System.Collections.Generic.List[string]
     foreach ($id in @($installedIds) + @($fromList) + @($fromUpgrade) + @($counts.InstalledIds)) {
         if (-not [string]::IsNullOrWhiteSpace($id)) { $allInstalled.Add($id) | Out-Null }
@@ -770,7 +764,10 @@ function Complete-WinToolAppDetection {
         if (-not [string]::IsNullOrWhiteSpace($id)) { $allUpdates.Add($id) | Out-Null }
     }
     Set-WinToolWingetPackageCache -InstalledId $allInstalled.ToArray() -UpdateId $allUpdates.ToArray() | Out-Null
-    Update-WinToolLocalPackageCache | Out-Null
+    $cache = Get-WinToolPackageCache
+    $cache.Module = $job.Sync.LocalPackages.Module
+    $cache.Theme = $job.Sync.LocalPackages.Theme
+    $script:WinToolConfigNeedCache = $null
     try { Update-WinToolTerminalSummary } catch { $null = $_.Exception.Message }
     try { Update-WinToolDriverRuntimeRow } catch { $null = $_.Exception.Message }
     if (@($counts.ByName).Count -gt 0) {
@@ -786,26 +783,47 @@ function Complete-WinToolAppDetection {
     }
 }
 
-function Set-WinToolAppState {
+function Get-WinToolDetectedAppState {
     param(
+        $App,
+        [string[]]$StartApp,
         [string[]]$InstalledId,
         [AllowEmptyString()][string]$UpgradeText,
         [AllowEmptyString()][string]$ListText,
         [string[]]$DisplayName = @()
     )
     $catalogIds = New-Object System.Collections.Generic.List[string]
-    foreach ($row in @($script:WinToolState.AppRows)) {
+    foreach ($row in $App) {
         $catalogIds.Add([string]$row.WingetId)
     }
     $state = Resolve-WinToolAppState -CatalogId $catalogIds.ToArray() -InstalledId $InstalledId -UpgradeText $UpgradeText -ListText $ListText
     $byName = New-Object System.Collections.Generic.List[string]
-    foreach ($id in @(Find-WinToolAppByName -DisplayName $DisplayName -App @($script:WinToolState.AppRows))) {
+    foreach ($id in @(Find-WinToolAppByName -DisplayName $DisplayName -App $App)) {
         if (-not $state.Installed.ContainsKey($id)) {
             $state.Installed[$id] = $true
             $byName.Add($id)
         }
     }
-    $startApps = @($script:WinToolState.AppStartApps)
+    $launch = @{}
+    foreach ($row in $App) {
+        if ($state.Installed.ContainsKey($row.WingetId) -and $StartApp.Count -gt 0) {
+            $launch[$row.WingetId] = Resolve-WinToolAppLaunchId -Name $row.Name -DetectName $row.DetectNames -StartApp $StartApp
+        }
+    }
+    return [pscustomobject]@{ Installed = $state.Installed; Updates = $state.Updates; ByName = $byName.ToArray(); Launch = $launch }
+}
+
+function Set-WinToolAppState {
+    param(
+        [string[]]$InstalledId,
+        [AllowEmptyString()][string]$UpgradeText,
+        [AllowEmptyString()][string]$ListText,
+        [string[]]$DisplayName = @(),
+        $State
+    )
+    if ($null -eq $State) {
+        $State = Get-WinToolDetectedAppState -App $script:WinToolState.AppRows -StartApp $script:WinToolState.AppStartApps -InstalledId $InstalledId -UpgradeText $UpgradeText -ListText $ListText -DisplayName $DisplayName
+    }
     $installedCount = 0
     $updateCount = 0
     $installedIds = New-Object System.Collections.Generic.List[string]
@@ -813,10 +831,7 @@ function Set-WinToolAppState {
     foreach ($row in @($script:WinToolState.AppRows)) {
         $row.Installed = $state.Installed.ContainsKey([string]$row.WingetId)
         $row.UpdateAvailable = $state.Updates.ContainsKey([string]$row.WingetId)
-        $row.LaunchId = $null
-        if ($row.Installed -and $startApps.Count -gt 0) {
-            $row.LaunchId = Resolve-WinToolAppLaunchId -Name ([string]$row.Name) -DetectName @($row.DetectNames) -StartApp $startApps
-        }
+        $row.LaunchId = $State.Launch[$row.WingetId]
         if ($row.Installed) { $installedCount++; $installedIds.Add([string]$row.WingetId) }
         if ($row.UpdateAvailable) { $updateCount++; $updateIds.Add([string]$row.WingetId) }
         Sync-WinToolAppBadge -Row $row
@@ -826,7 +841,7 @@ function Set-WinToolAppState {
     Clear-WinToolAppCardAction
     Update-WinToolAppChip
     Update-WinToolAppFilter
-    return [pscustomobject]@{ Installed = $installedCount; Updates = $updateCount; ByName = $byName.ToArray(); InstalledIds = $installedIds.ToArray(); UpdateIds = $updateIds.ToArray() }
+    return [pscustomobject]@{ Installed = $installedCount; Updates = $updateCount; ByName = $State.ByName; InstalledIds = $installedIds.ToArray(); UpdateIds = $updateIds.ToArray() }
 }
 
 function Select-WinToolInstalledApp {
