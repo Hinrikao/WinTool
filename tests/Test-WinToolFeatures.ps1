@@ -977,6 +977,7 @@ try {
         $control = $entry.Control
         if ($null -eq $control) { continue }
         $eventName = [string]$entry.EventName
+        $actionTime = [System.Diagnostics.Stopwatch]::StartNew()
         if ($eventName -eq "Click") {
             $clickEvent = [System.Windows.Controls.Primitives.ButtonBase]::ClickEvent
             if ($control -is [System.Windows.Documents.Hyperlink]) {
@@ -1009,13 +1010,17 @@ try {
         }
         # Give input, layout and the dispatcher heartbeat a turn between simulated actions.
         $window.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::Background, [action]{})
+        if ($actionTime.ElapsedMilliseconds -gt 150) {
+            Write-Output ("UI action including pending layout: {0} ({1} ms)" -f $handlerName, $actionTime.ElapsedMilliseconds)
+        }
         $clicked++
     }
-    Test-WinToolFeatureUiState "click every button"
     $over = @()
     if ($null -ne $script:WinToolDispatcherGaps) {
         $over = @($script:WinToolDispatcherGaps | Where-Object { $null -ne $_ -and [int]$_.GapMs -gt 200 })
     }
+    foreach ($gap in $over) { Write-Output ("Dispatcher gap: {0} ms at {1} ms ({2})" -f $gap.GapMs, $gap.AtMs, $gap.Work) }
+    Test-WinToolFeatureUiState "click every button"
     if ($over.Count -gt 0) {
         $worst = $over | Sort-Object { [int]$_.GapMs } -Descending | Select-Object -First 1
         Add-WinToolFeatureResult -Name "UI automation (every button)" -Status "fail" -Detail ("Dispatcher gap of " + [int]$worst.GapMs + " ms during " + [string]$worst.Work)

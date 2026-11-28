@@ -37169,7 +37169,7 @@ function Stop-WinToolRun {
     if ($null -ne $queuedTweaks) {
         $script:WinToolState.TweakRequestStarted = $true
         try {
-            foreach ($entry in @($queuedTweaks.ToArray())) {
+            foreach ($entry in $queuedTweaks) {
                 $entry.Row.Checkbox.IsChecked = [bool]$entry.Previous
                 $entry.Row.Checkbox.IsEnabled = $true
                 Sync-WinToolTweakToggleTip -Row $entry.Row
