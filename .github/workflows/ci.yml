@@ -25,6 +25,11 @@ jobs:
       - name: Check out the repository
         uses: actions/checkout@v4
 
+      - name: Test the administrator helper and closing during connection
+        shell: pwsh
+        timeout-minutes: 3
+        run: pwsh -STA -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolHelper.ps1
+
       - name: Build the WPF window with PowerShell 7
         shell: pwsh
         env:

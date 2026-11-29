@@ -41,6 +41,13 @@ using System.Threading.Tasks;
 
 public static class WinToolProcessPipe
 {
+    public static Task<Process> StartElevated(string executable, string arguments)
+    {
+        return Task.Run(() => Process.Start(new ProcessStartInfo(executable, arguments) {
+            UseShellExecute = true, Verb = "runas", WindowStyle = ProcessWindowStyle.Normal
+        }));
+    }
+
     public static void OpenShellTarget(string target, string arguments, string label, ConcurrentQueue<string[]> results)
     {
         Task.Run(() => {

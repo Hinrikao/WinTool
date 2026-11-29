@@ -115,6 +115,10 @@ function Start-WinTool {
         Show-WinToolWindow
     }
     catch {
+        if ($env:WINTOOL_HELPER -eq "1") {
+            $null = Write-WinToolFailureLog -Text (Format-WinToolErrorText -ErrorRecord $_)
+            exit 1
+        }
         Show-WinToolFailure -ErrorRecord $_
     }
 }

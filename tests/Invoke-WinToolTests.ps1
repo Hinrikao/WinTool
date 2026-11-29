@@ -635,7 +635,8 @@ Invoke-WinToolCase -Name "Elevation relaunches the entry script" -Body {
     $elevationSource = [System.IO.File]::ReadAllText((Join-Path $script:WinToolRoot "src/Private/Elevation.ps1"))
     Test-WinToolExpectation -Condition ($elevationSource.Contains("Start-WinToolGuiChildProcess") -and $elevationSource.Contains("Get-WinToolPreferredGuiHostPath") -and $elevationSource.Contains("-Verb RunAs") -and $elevationSource.Contains('-WindowStyle $style') -and -not $elevationSource.Contains('-WindowStyle Hidden -Verb RunAs') -and -not $elevationSource.Contains('-Verb RunAs -WindowStyle Hidden')) -Message "The detached launch uses a no-window child and never hides the UAC prompt."
     $helperSource = [System.IO.File]::ReadAllText((Join-Path $script:WinToolRoot "src/Private/ElevatedHelper.ps1"))
-    Test-WinToolExpectation -Condition ($helperSource.Contains('Get-WinToolPreferredGuiHostPath') -and $helperSource.Contains('-Verb RunAs') -and $helperSource.Contains('-WindowStyle Normal') -and ($helperSource -notmatch 'Start-Process[^`r`n]*-WindowStyle Hidden')) -Message "The elevated helper runs on PowerShell 7 and keeps the UAC prompt visible."
+    $processSource = [System.IO.File]::ReadAllText((Join-Path $script:WinToolRoot "src/Private/Process.ps1"))
+    Test-WinToolExpectation -Condition ($helperSource.Contains('Get-WinToolPreferredGuiHostPath') -and $helperSource.Contains('[WinToolProcessPipe]::StartElevated') -and $processSource.Contains('Verb = "runas", WindowStyle = ProcessWindowStyle.Normal')) -Message "The elevated helper runs on PowerShell 7 and keeps the UAC prompt visible."
     $canceled = $null
     try { throw (New-Object System.ComponentModel.Win32Exception 1223) } catch { $canceled = Get-WinToolElevationFailureText -ErrorRecord $_ }
     Test-WinToolExpectation -Condition ($canceled.Contains("canceled") -and $canceled.Contains("administrator")) -Message "A canceled UAC prompt has a clear message."

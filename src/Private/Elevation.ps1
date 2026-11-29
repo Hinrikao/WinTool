@@ -121,6 +121,7 @@ function New-WinToolRelaunchScript {
     [void]$lines.Add("}")
     [void]$lines.Add("catch {")
     [void]$lines.Add('    $text = ($_ | Out-String)')
+    [void]$lines.Add('    if ($env:WINTOOL_HELPER -eq "1") { [Console]::Error.WriteLine($text); exit 1 }')
     if ($HideConsole) {
         # Bring the hidden console back so the error and the Enter prompt are visible.
         [void]$lines.Add('    try {')
