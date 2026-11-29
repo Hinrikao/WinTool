@@ -209,6 +209,12 @@ function Stop-WinToolThread {
     if ($null -eq $Job) {
         return
     }
+    # Module cleanup can wait on a compatibility session even after the worker
+    # has published its final result. The window no longer needs that runspace.
+    if ($Job.Sync.Done -and $null -ne $script:WinToolWindow -and ("WinToolProcessPipe" -as [type])) {
+        [WinToolProcessPipe]::DisposeCompletedJob($Job.PowerShell, $Job.Runspace)
+        return
+    }
     try { $Job.PowerShell.Stop() } catch { $null = $_.Exception.Message }
     try { $Job.PowerShell.Dispose() } catch { $null = $_.Exception.Message }
     try { $Job.Runspace.Close() } catch { $null = $_.Exception.Message }

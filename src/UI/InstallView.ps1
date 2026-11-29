@@ -821,12 +821,17 @@ function Set-WinToolAppState {
     $installedIds = New-Object System.Collections.Generic.List[string]
     $updateIds = New-Object System.Collections.Generic.List[string]
     foreach ($row in @($script:WinToolState.AppRows)) {
-        $row.Installed = $state.Installed.ContainsKey([string]$row.WingetId)
-        $row.UpdateAvailable = $state.Updates.ContainsKey([string]$row.WingetId)
-        $row.LaunchId = $State.Launch[$row.WingetId]
+        $installed = $State.Installed.ContainsKey([string]$row.WingetId)
+        $updateAvailable = $State.Updates.ContainsKey([string]$row.WingetId)
+        $launch = $State.Launch[$row.WingetId]
+        if ($row.Installed -ne $installed -or $row.UpdateAvailable -ne $updateAvailable -or $row.LaunchId -ne $launch) {
+            $row.Installed = $installed
+            $row.UpdateAvailable = $updateAvailable
+            $row.LaunchId = $launch
+            Sync-WinToolAppBadge -Row $row
+        }
         if ($row.Installed) { $installedCount++; $installedIds.Add([string]$row.WingetId) }
         if ($row.UpdateAvailable) { $updateCount++; $updateIds.Add([string]$row.WingetId) }
-        Sync-WinToolAppBadge -Row $row
     }
     $script:WinToolState.AppsDetected = $true
     Set-WinToolAppStatus -Text ("{0} installed, {1} with an update." -f $installedCount, $updateCount) -Show $false

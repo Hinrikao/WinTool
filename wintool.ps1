@@ -14982,6 +14982,14 @@ public static class WinToolProcessPipe
         });
     }
 
+    public static void DisposeCompletedJob(System.IDisposable pipeline, System.IDisposable runspace)
+    {
+        Task.Run(() => {
+            try { pipeline.Dispose(); } catch (System.ObjectDisposedException) { }
+            finally { runspace.Dispose(); }
+        });
+    }
+
     public static void Attach(Process process, ConcurrentQueue<string> queue)
     {
         process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
@@ -15249,6 +15257,12 @@ function Start-WinToolRestorePointJob {
 function Stop-WinToolThread {
     param($Job)
     if ($null -eq $Job) {
+        return
+    }
+    # Module cleanup can wait on a compatibility session even after the worker
+    # has published its final result. The window no longer needs that runspace.
+    if ($Job.Sync.Done -and $null -ne $script:WinToolWindow -and ("WinToolProcessPipe" -as [type])) {
+        [WinToolProcessPipe]::DisposeCompletedJob($Job.PowerShell, $Job.Runspace)
         return
     }
     try { $Job.PowerShell.Stop() } catch { $null = $_.Exception.Message }
@@ -27982,20 +27996,27 @@ function Update-WinToolActivityList {
     $filter = [string]$script:WinToolState.ActivityFilter
     if ([string]::IsNullOrWhiteSpace($filter)) { $filter = "all" }
     $render = $script:WinToolState.ActivityRender
-    if ($null -ne $render -and $render.Filter -eq $filter) { return }
+    $viewKey = $filter + "|" + $script:WinToolLanguage
+    if ($null -ne $render -and $render.ViewKey -eq $viewKey) { return }
     $script:WinToolState.ActivityRender = $null
     $script:WinToolState.ActivityDirty = $false
-    $hostPanel.Children.Clear()
+    if ($viewKey -ne $script:WinToolState.ActivityViewKey) {
+        $hostPanel.Children.Clear()
+        $script:WinToolState.ActivityCards = @{}
+        $script:WinToolState.ActivityViewKey = $viewKey
+    }
     $runs = @(Get-WinToolActivityRun | Where-Object { Test-WinToolActivityRunVisible -Run $_ -Filter $filter })
     if ($runs.Count -eq 0) {
+        if ($hostPanel.Children.Count) { return }
         $emptyKey = "activity.empty"
         if ($filter -ne "all") { $emptyKey = "activity.emptyFilter" }
         [void]$hostPanel.Children.Add((New-WinToolText -Text (Get-WinToolText $emptyKey) -Brush "BrushMuted" -Margin ([System.Windows.Thickness]::new(8, 12, 8, 8))))
         $script:WinToolState.ActivityDirty = $false
         return
     }
+    if (-not $script:WinToolState.ActivityCards.Count) { $hostPanel.Children.Clear() }
     $script:WinToolState.ActivityRender = @{
-        Filter = $filter; Runs = $runs; Index = 0; StepIndex = 0; Card = $null
+        ViewKey = $viewKey; Filter = $filter; Runs = $runs; Index = 0; Entry = $null
     }
     if (-not $script:WinToolState.ActivityRenderQueued) {
         $script:WinToolState.ActivityRenderQueued = $true
@@ -28016,21 +28037,36 @@ function Add-WinToolActivityBatch {
     $slice = [Diagnostics.Stopwatch]::StartNew()
     do {
         $run = $render.Runs[$render.Index]
-        if ($null -eq $render.Card) {
-            $render.Card = New-WinToolActivityRunCard -Run $run -Latest ($render.Index -eq 0)
-            [void](Get-WinToolUi -Name "ActivityHost").Children.Add($render.Card)
+        if ($null -eq $render.Entry) {
+            $cards = $script:WinToolState.ActivityCards
+            $entry = $cards[$run.Id]
+            if ($null -eq $entry) {
+                $card = New-WinToolActivityRunCard
+                $entry = @{ Card = $card; StepIndex = 0; HeaderKey = "" }
+                $cards[$run.Id] = $entry
+                (Get-WinToolUi -Name "ActivityHost").Children.Insert($render.Index, $card)
+            }
+            $latest = $render.Index -eq 0
+            $key = "{0}|{1}|{2}" -f $run.Steps.Count, $run.Ended, $latest
+            if ($entry.HeaderKey -ne $key) {
+                $children = $entry.Card.Child.Children
+                if ($entry.HeaderKey) { $children.RemoveAt(0) }
+                $children.Insert(0, (New-WinToolActivityHeader -Run $run -Latest $latest))
+                $entry.HeaderKey = $key
+            }
+            $render.Entry = $entry
         }
-        if ($render.StepIndex -lt $run.Steps.Count) {
-            $step = $run.Steps[$render.StepIndex]
-            $render.StepIndex++
+        $entry = $render.Entry
+        if ($entry.StepIndex -lt $run.Steps.Count) {
+            $step = $run.Steps[$entry.StepIndex]
+            $entry.StepIndex++
             if (Test-WinToolActivityStepVisible -Step $step -Filter $render.Filter) {
-                [void]$render.Card.Child.Children.Add((New-WinToolActivityStepRow -Step $step))
+                [void]$entry.Card.Child.Children.Add((New-WinToolActivityStepRow -Step $step))
             }
         }
         else {
             $render.Index++
-            $render.Card = $null
-            $render.StepIndex = 0
+            $render.Entry = $null
         }
     } while ($render.Index -lt $render.Runs.Count -and $slice.ElapsedMilliseconds -lt 8)
     if ($render.Index -lt $render.Runs.Count) {
@@ -28043,16 +28079,17 @@ function Add-WinToolActivityBatch {
 }
 
 function New-WinToolActivityRunCard {
-    param(
-        $Run,
-        [bool]$Latest = $false
-    )
     $card = New-WinToolCard
     $card.Margin = [System.Windows.Thickness]::new(0, 0, 0, 8)
     $card.Padding = [System.Windows.Thickness]::new(12, 8, 12, 9)
     $card.CornerRadius = [System.Windows.CornerRadius]::new(12)
     $card.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, "BrushSidebar")
-    $root = New-Object System.Windows.Controls.StackPanel
+    $card.Child = New-Object System.Windows.Controls.StackPanel
+    return $card
+}
+
+function New-WinToolActivityHeader {
+    param($Run, [bool]$Latest)
     $top = New-Object System.Windows.Controls.DockPanel
     if ($Latest) {
         $latestLabel = New-Object System.Windows.Controls.TextBlock
@@ -28085,9 +28122,7 @@ function New-WinToolActivityRunCard {
     [void]$counts.Children.Add((New-WinToolBadge -Text (Get-WinToolCountText "activity.count.error" ([int]$Run.Errors)) -Kind $errorKind))
     [void]$titleBlock.Children.Add($counts)
     [void]$top.Children.Add($titleBlock)
-    [void]$root.Children.Add($top)
-    $card.Child = $root
-    return $card
+    return $top
 }
 
 function New-WinToolActivityStepRow {
@@ -29068,12 +29103,17 @@ function Set-WinToolAppState {
     $installedIds = New-Object System.Collections.Generic.List[string]
     $updateIds = New-Object System.Collections.Generic.List[string]
     foreach ($row in @($script:WinToolState.AppRows)) {
-        $row.Installed = $state.Installed.ContainsKey([string]$row.WingetId)
-        $row.UpdateAvailable = $state.Updates.ContainsKey([string]$row.WingetId)
-        $row.LaunchId = $State.Launch[$row.WingetId]
+        $installed = $State.Installed.ContainsKey([string]$row.WingetId)
+        $updateAvailable = $State.Updates.ContainsKey([string]$row.WingetId)
+        $launch = $State.Launch[$row.WingetId]
+        if ($row.Installed -ne $installed -or $row.UpdateAvailable -ne $updateAvailable -or $row.LaunchId -ne $launch) {
+            $row.Installed = $installed
+            $row.UpdateAvailable = $updateAvailable
+            $row.LaunchId = $launch
+            Sync-WinToolAppBadge -Row $row
+        }
         if ($row.Installed) { $installedCount++; $installedIds.Add([string]$row.WingetId) }
         if ($row.UpdateAvailable) { $updateCount++; $updateIds.Add([string]$row.WingetId) }
-        Sync-WinToolAppBadge -Row $row
     }
     $script:WinToolState.AppsDetected = $true
     Set-WinToolAppStatus -Text ("{0} installed, {1} with an update." -f $installedCount, $updateCount) -Show $false
@@ -31370,6 +31410,7 @@ function Get-WinToolVisibleThemeRange {
 }
 
 function Sync-WinToolVisibleThemePreview {
+    param([switch]$Batch)
     # Paint only the theme rows that are on screen (plus a short buffer).
     $list = Get-WinToolUi -Name "TerminalStyleList"
     if ($null -eq $list -or $list.Items.Count -eq 0) { return }
@@ -31377,12 +31418,22 @@ function Sync-WinToolVisibleThemePreview {
     $range = Get-WinToolVisibleThemeRange -List $list
     $prompt = ""
     if ($null -ne $script:WinToolTerminalChoice) { $prompt = [string]$script:WinToolTerminalChoice.prompt }
-    for ($index = $range.Start; $index -le $range.End; $index++) {
+    $start = $range.Start
+    if ($Batch) { $start = [Math]::Max($start, [int]$script:WinToolNextThemePreview) }
+    $slice = [Diagnostics.Stopwatch]::StartNew()
+    for ($index = $start; $index -le $range.End; $index++) {
         Add-WinToolThemeEntryPreview -Entry $list.Items[$index] -PromptId $prompt
+        if ($Batch -and $slice.ElapsedMilliseconds -ge 8 -and $index -lt $range.End) {
+            $script:WinToolNextThemePreview = $index + 1
+            Request-WinToolVisibleThemePreview -ContinueBatch
+            break
+        }
     }
 }
 
 function Request-WinToolVisibleThemePreview {
+    param([switch]$ContinueBatch)
+    if (-not $ContinueBatch) { $script:WinToolNextThemePreview = 0 }
     if ($script:WinToolThemePreviewQueued) { return }
     $script:WinToolThemePreviewQueued = $true
     if ($null -eq $script:WinToolWindow) {
@@ -31396,7 +31447,8 @@ function Request-WinToolVisibleThemePreview {
 
 function Complete-WinToolQueuedThemePreview {
     $script:WinToolThemePreviewQueued = $false
-    Sync-WinToolVisibleThemePreview
+    if ($script:WinToolShuttingDown) { return }
+    Sync-WinToolVisibleThemePreview -Batch
 }
 
 function Register-WinToolThemePreviewHook {

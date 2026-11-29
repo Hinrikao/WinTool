@@ -1344,6 +1344,7 @@ function Get-WinToolVisibleThemeRange {
 }
 
 function Sync-WinToolVisibleThemePreview {
+    param([switch]$Batch)
     # Paint only the theme rows that are on screen (plus a short buffer).
     $list = Get-WinToolUi -Name "TerminalStyleList"
     if ($null -eq $list -or $list.Items.Count -eq 0) { return }
@@ -1351,12 +1352,22 @@ function Sync-WinToolVisibleThemePreview {
     $range = Get-WinToolVisibleThemeRange -List $list
     $prompt = ""
     if ($null -ne $script:WinToolTerminalChoice) { $prompt = [string]$script:WinToolTerminalChoice.prompt }
-    for ($index = $range.Start; $index -le $range.End; $index++) {
+    $start = $range.Start
+    if ($Batch) { $start = [Math]::Max($start, [int]$script:WinToolNextThemePreview) }
+    $slice = [Diagnostics.Stopwatch]::StartNew()
+    for ($index = $start; $index -le $range.End; $index++) {
         Add-WinToolThemeEntryPreview -Entry $list.Items[$index] -PromptId $prompt
+        if ($Batch -and $slice.ElapsedMilliseconds -ge 8 -and $index -lt $range.End) {
+            $script:WinToolNextThemePreview = $index + 1
+            Request-WinToolVisibleThemePreview -ContinueBatch
+            break
+        }
     }
 }
 
 function Request-WinToolVisibleThemePreview {
+    param([switch]$ContinueBatch)
+    if (-not $ContinueBatch) { $script:WinToolNextThemePreview = 0 }
     if ($script:WinToolThemePreviewQueued) { return }
     $script:WinToolThemePreviewQueued = $true
     if ($null -eq $script:WinToolWindow) {
@@ -1370,7 +1381,8 @@ function Request-WinToolVisibleThemePreview {
 
 function Complete-WinToolQueuedThemePreview {
     $script:WinToolThemePreviewQueued = $false
-    Sync-WinToolVisibleThemePreview
+    if ($script:WinToolShuttingDown) { return }
+    Sync-WinToolVisibleThemePreview -Batch
 }
 
 function Register-WinToolThemePreviewHook {

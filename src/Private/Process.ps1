@@ -56,6 +56,14 @@ public static class WinToolProcessPipe
         });
     }
 
+    public static void DisposeCompletedJob(System.IDisposable pipeline, System.IDisposable runspace)
+    {
+        Task.Run(() => {
+            try { pipeline.Dispose(); } catch (System.ObjectDisposedException) { }
+            finally { runspace.Dispose(); }
+        });
+    }
+
     public static void Attach(Process process, ConcurrentQueue<string> queue)
     {
         process.OutputDataReceived += delegate(object sender, DataReceivedEventArgs e)
