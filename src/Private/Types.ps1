@@ -97,7 +97,7 @@ function Add-WinToolCSharpType {
                 if (-not (Test-Path -LiteralPath $cacheDir)) {
                     New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
                 }
-                Add-Type -TypeDefinition $TypeDefinition -ReferencedAssemblies $refs -Language CSharp -OutputAssembly $cachePath -ErrorAction Stop
+                Add-Type -TypeDefinition $TypeDefinition -ReferencedAssemblies $refs -Language CSharp -OutputAssembly $cachePath -PassThru -ErrorAction Stop | Out-Null
             }
             else {
                 Add-Type -TypeDefinition $TypeDefinition -ReferencedAssemblies $refs -Language CSharp -ErrorAction Stop
@@ -108,7 +108,7 @@ function Add-WinToolCSharpType {
                 if (-not (Test-Path -LiteralPath $cacheDir)) {
                     New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
                 }
-                Add-Type -TypeDefinition $TypeDefinition -Language CSharp -OutputAssembly $cachePath -ErrorAction Stop
+                Add-Type -TypeDefinition $TypeDefinition -Language CSharp -OutputAssembly $cachePath -PassThru -ErrorAction Stop | Out-Null
             }
             else {
                 Add-Type -TypeDefinition $TypeDefinition -Language CSharp -ErrorAction Stop
