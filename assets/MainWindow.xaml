@@ -1840,12 +1840,12 @@
         <DockPanel>
           <DockPanel DockPanel.Dock="Top" LastChildFill="True">
             <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-              <Button x:Name="CancelRun" Content="Cancel" Style="{StaticResource QuietButton}" Visibility="Collapsed"/>
+              <Button x:Name="CancelRun" Content="Cancel" Style="{StaticResource QuietButton}" Visibility="Hidden"/>
               <Button x:Name="ToggleLogButton" Style="{StaticResource QuietButton}" MinWidth="84" Padding="8,0" AutomationProperties.Name="Activity">
                 <StackPanel Orientation="Horizontal">
                   <TextBlock x:Name="ActivityToggleText" Text="Activity" VerticalAlignment="Center"/>
-                  <Border x:Name="ActivityBadgeHost" MinWidth="18" Height="18" CornerRadius="9" Padding="5,0" Margin="8,0,0,0" Background="{DynamicResource BrushAccentSoft}" Visibility="Collapsed" VerticalAlignment="Center">
-                    <TextBlock x:Name="ActivityBadgeText" Text="1" FontSize="11" FontWeight="Bold" Foreground="{DynamicResource BrushAccentHover}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                  <Border x:Name="ActivityBadgeHost" Width="28" Height="20" CornerRadius="10" Margin="8,0,0,0" Background="{DynamicResource BrushAccentSoft}" Visibility="Hidden" VerticalAlignment="Center">
+                    <TextBlock x:Name="ActivityBadgeText" Text="1" FontSize="{DynamicResource FontSizeBody}" FontWeight="Bold" Foreground="{DynamicResource BrushAccentHover}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
                   </Border>
                 </StackPanel>
               </Button>

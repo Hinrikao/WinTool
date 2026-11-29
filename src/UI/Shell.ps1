@@ -662,7 +662,8 @@ function Sync-WinToolBusyState {
         $cancel.Visibility = "Visible"
     }
     else {
-        $cancel.Visibility = "Collapsed"
+        # Hidden keeps its slot, so the Activity button never moves.
+        $cancel.Visibility = "Hidden"
     }
 }
 

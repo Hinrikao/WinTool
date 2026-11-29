@@ -215,7 +215,8 @@ function Sync-WinToolActivityBadge {
     if ($null -eq $hostBadge) { return }
     $count = [int]$script:WinToolState.ActivityBadge
     if ($count -le 0 -or [bool]$script:WinToolState.ActivityExpanded) {
-        $hostBadge.Visibility = "Collapsed"
+        # Hidden, not Collapsed: the Activity button keeps its width.
+        $hostBadge.Visibility = "Hidden"
         return
     }
     $text = [string]$count

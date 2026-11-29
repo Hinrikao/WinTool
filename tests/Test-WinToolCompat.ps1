@@ -173,6 +173,29 @@ Invoke-WinToolCompatStep -Name "Restore point in a background job" -Body {
     }
 }
 
+Invoke-WinToolCompatStep -Name "Restore point script with a stand-in for WMI" -Body {
+    # Runners have no System Restore. A stand-in Invoke-CimMethod checks the
+    # calls and lets the rest of the script (registry handling) run for real.
+    $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
+    $stub = 'param($Namespace, $ClassName, $MethodName, $Arguments) $global:WinToolCimCalls.Add(($ClassName + "." + $MethodName)); [pscustomobject]@{ ReturnValue = 0 }'
+    $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new("Invoke-CimMethod", $stub))
+    $runspace = [runspacefactory]::CreateRunspace($state)
+    $runspace.Open()
+    try {
+        $calls = [System.Collections.Generic.List[string]]::new()
+        $runspace.SessionStateProxy.SetVariable("WinToolCimCalls", $calls)
+        $sync = @{ Done = $false; Ok = $false; Error = $null }
+        $powershell = [powershell]::Create()
+        $powershell.Runspace = $runspace
+        [void]$powershell.AddScript((Get-WinToolRestorePointScript)).AddArgument($sync).AddArgument("WinTool compatibility stub")
+        $null = $powershell.Invoke()
+        $powershell.Dispose()
+        if (-not $sync.Done -or -not $sync.Ok) { throw ("The restore point script failed: " + [string]$sync.Error) }
+        if (($calls -join ",") -ne "SystemRestore.Enable,SystemRestore.CreateRestorePoint") { throw ("Unexpected WMI calls: " + ($calls -join ",")) }
+    }
+    finally { $runspace.Dispose() }
+}
+
 Invoke-WinToolCompatStep -Name "Every background job script resolves its commands" -Body {
     $problems = @(Test-WinToolJobScriptCommand)
     if ($problems.Count -gt 0) { throw ($problems -join "; ") }
