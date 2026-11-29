@@ -864,6 +864,7 @@
   "msg.app-n-has-an-unexpected-winget-id-n": "Aplikacja \"{0}\" ma nieoczekiwany identyfikator winget \"{1}\".",
   "msg.app-n-has-an-unknown-scope": "Aplikacja \"{0}\" ma nieznany zakres.",
   "msg.app-n-icon-n-is-not-in-assets-icons": "Ikona aplikacji \"{0}\" \"{1}\" nie znajduje się w aktywach/ikonach.",
+  "msg.applying-the-tweak-changes": "Wykorzystując zmiany...",
   "msg.ask-winget-to-install-every-package-in-this-file": "Poproś winget o zainstalowanie każdego pakietu w tym pliku?",
   "msg.blocked-unexpected-link-n": "Zablokowane nieoczekiwane połączenie: {0}",
   "msg.can-be-deleted": "{0} może zostać usunięte",

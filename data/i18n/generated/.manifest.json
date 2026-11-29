@@ -1508,7 +1508,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "es": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -3019,7 +3020,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "fr": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -4530,7 +4532,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "de": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -6041,7 +6044,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "it": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -7552,7 +7556,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "ja": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -9063,7 +9068,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "ko": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -10574,7 +10580,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "zh-Hans": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -12085,7 +12092,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "zh-Hant": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -13596,7 +13604,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "pl": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -15107,7 +15116,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "nl": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -16618,7 +16628,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "ru": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -18129,7 +18140,8 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   },
   "tr": {
     "language.name.de": "801cfe0fa1182664d16f4aaf7856cc73412f79ef508a866eebc2e5ccf125ff0a",
@@ -19640,6 +19652,7 @@
     "msg.update-all-finished": "b1e26d9d449019d84a9f435a1341192faa422d23737908d56c7a72a39191eb99",
     "msg.windows-features-changed-restart-the-pc-to-finish": "467265f719b88164afb4938f5038b3cfab4dcdc1145d53c46933669d639fe129",
     "msg.winget-export-finished": "07995ffa2fec8b635189f861068fa1dc87359b4e087b8a85615474dda5c5f16f",
-    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732"
+    "msg.winget-import-finished": "5caded7bc58ba3967d358b5148f246ce5a35dcdf4a69820ae7e1c766cbf88732",
+    "msg.applying-the-tweak-changes": "e011a4f2fa86a4df83b6f7ccc9e138d4e948472b12c92574f41054253acf4b11"
   }
 }

@@ -864,6 +864,7 @@
   "msg.app-n-has-an-unexpected-winget-id-n": "應用程式\"{0}\"具有意外的 winget ID\"{1}\".",
   "msg.app-n-has-an-unknown-scope": "應用程式\"{0}\"具有未知的範圍.",
   "msg.app-n-icon-n-is-not-in-assets-icons": "應用程式\"{0}\"圖標\"{1}\"不在資產/圖標中.",
+  "msg.applying-the-tweak-changes": "這種變化,",
   "msg.ask-winget-to-install-every-package-in-this-file": "請winget安裝這個檔案中的每個包?",
   "msg.blocked-unexpected-link-n": "封鎖的意外連結: {0}",
   "msg.can-be-deleted": "{0} can be deleted",

@@ -864,6 +864,7 @@
   "msg.app-n-has-an-unexpected-winget-id-n": "アプリ\"{0}\"には予想外の winget ID\"{1}\"があります.",
   "msg.app-n-has-an-unknown-scope": "\"{0}\"アプリは未知の範囲を持っています.",
   "msg.app-n-icon-n-is-not-in-assets-icons": "アプリの\"{0}\"アイコン\"{1}\"は資産/アイコンに含まれていません.",
+  "msg.applying-the-tweak-changes": "調整の変更を適用すると...",
   "msg.ask-winget-to-install-every-package-in-this-file": "wingetにこのファイルのすべてのパッケージをインストールするように頼むか?",
   "msg.blocked-unexpected-link-n": "ブロックされた予期せぬリンク: {0}",
   "msg.can-be-deleted": "{0} は削除できるсх",

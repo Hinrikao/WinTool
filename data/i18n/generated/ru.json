@@ -864,6 +864,7 @@
   "msg.app-n-has-an-unexpected-winget-id-n": "Приложение \"{0}\" имеет неожиданный идентификатор winget \"{1}\".",
   "msg.app-n-has-an-unknown-scope": "Приложение \"{0}\" имеет неизвестный охват.",
   "msg.app-n-icon-n-is-not-in-assets-icons": "Икона приложения \"{0}\" \"{1}\" отсутствует в активах/иконах.",
+  "msg.applying-the-tweak-changes": "Применяя изменения настройки...",
   "msg.ask-winget-to-install-every-package-in-this-file": "Просить winget установить каждый пакет в этом файле?",
   "msg.blocked-unexpected-link-n": "Блокированная неожиданная связь: {0}",
   "msg.can-be-deleted": "{0} может быть удалено",

@@ -864,6 +864,7 @@
   "msg.app-n-has-an-unexpected-winget-id-n": "응용 프로그램 '{0}'에는 예상치 못한 winget ID '{1}'가 있습니다.",
   "msg.app-n-has-an-unknown-scope": "응용 프로그램 '{0}'는 알려지지 않은 범위를 가지고 있습니다.",
   "msg.app-n-icon-n-is-not-in-assets-icons": "응용 프로그램 '{0}' 아이콘 '{1}'는 자산/아이콘에 표시되지 않습니다.",
+  "msg.applying-the-tweak-changes": "트위크 변경을 적용하면...",
   "msg.ask-winget-to-install-every-package-in-this-file": "winget에서 이 파일의 모든 패키지를 설치하도록 요청하세요?",
   "msg.blocked-unexpected-link-n": "차단된 예상치 못한 연결: {0}",
   "msg.can-be-deleted": "{0}를 삭제할 수 있습니다",

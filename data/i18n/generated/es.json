@@ -864,6 +864,7 @@
   "msg.app-n-has-an-unexpected-winget-id-n": "La aplicación \"{0}\" tiene una ID inesperada de winget \"{1}\".",
   "msg.app-n-has-an-unknown-scope": "La aplicación '{0}' tiene un alcance desconocido.",
   "msg.app-n-icon-n-is-not-in-assets-icons": "El icono de la aplicación \"{0}\" \"{1}\" no se encuentra en los activos/iconos.",
+  "msg.applying-the-tweak-changes": "Aplicando los cambios de ajuste...",
   "msg.ask-winget-to-install-every-package-in-this-file": "¿Pedir a winget que instale todos los paquetes en este archivo?",
   "msg.blocked-unexpected-link-n": "Enlace bloqueado inesperado: {0}",
   "msg.can-be-deleted": "{0} se puede borrar",

@@ -864,6 +864,7 @@
   "msg.app-n-has-an-unexpected-winget-id-n": "App '{0}' heeft een onverwachte winget-ID '{1}'.",
   "msg.app-n-has-an-unknown-scope": "App '{0}' heeft een onbekend bereik.",
   "msg.app-n-icon-n-is-not-in-assets-icons": "App '{0}' icoon '{1}' is niet in activa/iconen.",
+  "msg.applying-the-tweak-changes": "Het toepassen van de tweak veranderingen...",
   "msg.ask-winget-to-install-every-package-in-this-file": "Vraag winget om elk pakket in dit bestand te installeren?",
   "msg.blocked-unexpected-link-n": "Onverwachte verbinding geblokkeerd: {0}",
   "msg.can-be-deleted": "{0} kan worden verwijderd",

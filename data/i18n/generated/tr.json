@@ -864,6 +864,7 @@
   "msg.app-n-has-an-unexpected-winget-id-n": "'{0}' uygulamasında beklenmedik bir winget kimliği '{1}' bulunmaktadır.",
   "msg.app-n-has-an-unknown-scope": "'{0}' uygulamasının kapsamı bilinmiyor.",
   "msg.app-n-icon-n-is-not-in-assets-icons": "Uygulamanın '{0}' simgesi '{1}' varlık/simgelerde bulunmuyor.",
+  "msg.applying-the-tweak-changes": "Düzenleme değişikliklerini uygulayarak...",
   "msg.ask-winget-to-install-every-package-in-this-file": "winget'den bu dosyanın her paketini yüklemesini ister misin?",
   "msg.blocked-unexpected-link-n": "Kilitli beklenmedik bağlantı: {0}",
   "msg.can-be-deleted": "{0} silinebilir",
