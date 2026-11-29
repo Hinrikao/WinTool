@@ -44,7 +44,12 @@ try {
     $script:WinToolWindow.add_Closed({ $script:WinToolShuttingDown = $true })
     $timer = [Windows.Threading.DispatcherTimer]::new()
     $timer.Interval = [TimeSpan]::FromMilliseconds(150)
-    $timer.add_Tick({ param($sender, $eventArgs) $null = $eventArgs; $sender.Stop(); $script:WinToolWindow.Close() })
+    $timer.add_Tick({
+        param($closeTimer, $tickData)
+        $null = $tickData
+        $closeTimer.Stop()
+        $script:WinToolWindow.Close()
+    })
     $timer.Start()
     $time.Restart()
     $failed = $false
