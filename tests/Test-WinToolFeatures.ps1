@@ -422,7 +422,9 @@ try {
         $packageId = "jqlang.jq"
         $work = Join-Path ([System.IO.Path]::GetTempPath()) ("wintool-winget-" + [guid]::NewGuid().ToString("N"))
         New-Item -ItemType Directory -Path $work -Force | Out-Null
-        $list = & $winget list --id $packageId --accept-source-agreements --disable-interactivity 2>&1 | Out-String
+        $list = & $winget list --id $packageId --exact --accept-source-agreements --disable-interactivity 2>&1 | Out-String
+        # APPINSTALLER_CLI_ERROR_NO_APPLICATIONS_FOUND is a valid empty query.
+        if ($LASTEXITCODE -notin @(0, -1978335212)) { throw "winget list failed before testing jq (exit $LASTEXITCODE)." }
         $installedAlready = ($LASTEXITCODE -eq 0 -and $list -match [regex]::Escape($packageId))
         if (-not $installedAlready) {
             $sampleApp = [pscustomobject]@{ Name = "jq"; WingetId = $packageId; Scope = "user" }
@@ -433,6 +435,7 @@ try {
                     throw "The application timed out running winget $verb."
                 }
                 $list = & $winget list --id $packageId --exact --accept-source-agreements --disable-interactivity 2>&1 | Out-String
+                if ($LASTEXITCODE -notin @(0, -1978335212)) { throw "winget list failed after $verb (exit $LASTEXITCODE)." }
                 $installed = $LASTEXITCODE -eq 0 -and $list -match [regex]::Escape($packageId)
                 if ($installed -ne ($verb -eq "install")) { throw "Unexpected package state after winget $verb for $packageId." }
                 $caseName = if ($verb -eq "install") { "Install via winget" } else { "Uninstall via winget" }
@@ -1006,6 +1009,12 @@ try {
         "Drivers: update now",
         "Keyboard shortcut"
     )
+    $inputTimer = [System.Windows.Threading.DispatcherTimer]::new([System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    $inputTimer.Interval = [TimeSpan]::FromMilliseconds(30)
+    $inputTimer.add_Tick({
+        $inputTimer.Stop()
+        $inputFrame.Continue = $false
+    })
     foreach ($entry in @($script:WinToolUiHandlers.ToArray())) {
         $handlerName = [string]$entry.Name
         if ($skipName -contains $handlerName) { continue }
@@ -1045,8 +1054,10 @@ try {
             # Loaded, Closing, SelectionChanged, and similar events stay unused in this pass.
             continue
         }
-        # Give input, layout and the dispatcher heartbeat a turn between simulated actions.
-        $window.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [action]{})
+        # Keep pumping messages between input events, including layout, animations and I/O.
+        $inputFrame = [System.Windows.Threading.DispatcherFrame]::new()
+        $inputTimer.Start()
+        [System.Windows.Threading.Dispatcher]::PushFrame($inputFrame)
         if ($actionTime.ElapsedMilliseconds -gt 150) {
             Write-Output ("UI action including pending layout: {0} ({1} ms)" -f $handlerName, $actionTime.ElapsedMilliseconds)
         }
@@ -1075,6 +1086,7 @@ catch {
     Add-WinToolFeatureResult -Name "UI automation (every button)" -Status "fail" -Detail $_.Exception.Message
 }
 finally {
+    if ($null -ne $inputTimer) { $inputTimer.Stop() }
     if ($null -ne $planCommand) { Set-Item Function:Get-WinToolPlanCommand -Value $planCommand }
     if ($null -ne $shellCommand) { Set-Item Function:Start-WinToolShellTarget -Value $shellCommand }
     $script:WinToolTraceSlowUi = $false

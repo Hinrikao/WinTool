@@ -543,6 +543,7 @@ function Get-WinToolAppPlan {
         $steps.Add([pscustomobject]@{
             Type = "winget"
             Action = $Action
+            Name = [string]$name
             Label = (Get-WinToolWingetActionLabel -Action $Action -Name ([string]$name))
             WingetId = [string]$wingetId
             Scope = [string]$scope

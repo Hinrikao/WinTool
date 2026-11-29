@@ -63,7 +63,7 @@ $script:StartupErrors = New-Object System.Collections.Generic.List[string]
 $script:StartupWhiteShare = -1
 $script:StartupShown = $false
 
-function Save-WinToolStartupFrame {
+function Get-WinToolStartupFrame {
     param($Window)
     if ($null -eq $Window) { return }
     $width = [Math]::Max(1, [int]$Window.ActualWidth)
@@ -77,6 +77,14 @@ function Save-WinToolStartupFrame {
     $context.Close()
     $bitmap.Render($backdrop)
     $bitmap.Render($Window)
+    $bitmap.Freeze()
+    return $bitmap
+}
+
+function Save-WinToolStartupFrame {
+    param($Bitmap)
+    $width = $Bitmap.PixelWidth
+    $height = $Bitmap.PixelHeight
     $pixels = New-Object byte[] ($width * $height * 4)
     $bitmap.CopyPixels($pixels, $width * 4, 0)
     $white = 0
@@ -127,7 +135,7 @@ try {
             Show-WinToolWindowAfterRender -Window $window
             $window.UpdateLayout()
             Write-WinToolStartupMark -Name "firstFrameMs"
-            Save-WinToolStartupFrame -Window $window
+            $script:StartupBitmap = Get-WinToolStartupFrame -Window $window
             $script:StartupShown = $true
         }
         catch {
@@ -150,6 +158,8 @@ catch {
 finally {
     try { Stop-WinToolBackgroundWork } catch { $null = $_.Exception.Message }
 }
+
+if ($null -ne $script:StartupBitmap) { Save-WinToolStartupFrame -Bitmap $script:StartupBitmap }
 
 $uiErrors = @()
 try { $uiErrors = @(@(Get-WinToolUiError) | Where-Object { $null -ne $_ }) } catch { $null = $_.Exception.Message }

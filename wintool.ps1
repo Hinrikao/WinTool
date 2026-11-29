@@ -14784,6 +14784,7 @@ function Get-WinToolAppPlan {
         $steps.Add([pscustomobject]@{
             Type = "winget"
             Action = $Action
+            Name = [string]$name
             Label = (Get-WinToolWingetActionLabel -Action $Action -Name ([string]$name))
             WingetId = [string]$wingetId
             Scope = [string]$scope
@@ -20514,7 +20515,9 @@ function Get-WinToolStepChipName {
     $type = [string]$Step.Type
     $label = [string]$Step.Label
     if ($type -eq "winget" -or $type -eq "font-download") {
-        if ($label -match '^(Install|Download|Upgrade|Update)\s+(.+)$') {
+        $name = [string](Get-WinToolNote -Object $Step -Name "Name" -Default "")
+        if ($name) { return $name }
+        if ($label -match '^(Install|Download|Upgrade|Update|Uninstall)\s+(.+)$') {
             return $Matches[2]
         }
         return $label
@@ -20555,6 +20558,13 @@ function Get-WinToolPlanStepDecision {
     $type = [string]$Step.Type
     if ($type -eq "winget") {
         $id = Get-WinToolStepPackageId -Step $Step
+        $action = Get-WinToolWingetStepAction -Step $Step
+        if ($action -eq "uninstall") {
+            return [pscustomobject]@{ Run = $true; Action = $action; Outcome = "uninstall"; Reason = "uninstall requested" }
+        }
+        if ($action -in @("upgrade", "upgrade-all")) {
+            return [pscustomobject]@{ Run = $true; Action = $action; Outcome = "update"; Reason = "upgrade requested" }
+        }
         $ready = [bool]$Cache.WingetReady
         $present = $false
         if ($ready -and -not [string]::IsNullOrWhiteSpace($id)) {
@@ -20606,6 +20616,7 @@ function Get-WinToolPlanStepDecision {
 function New-WinToolPlanTally {
     return [pscustomobject]@{
         Installed       = New-Object System.Collections.Generic.List[string]
+        Uninstalled     = New-Object System.Collections.Generic.List[string]
         AlreadyHad      = New-Object System.Collections.Generic.List[string]
         Updated         = New-Object System.Collections.Generic.List[string]
         ConfigChanged   = New-Object System.Collections.Generic.List[string]
@@ -20623,6 +20634,7 @@ function Add-WinToolPlanTally {
     $target = $null
     switch ($Bucket) {
         "Installed" { $target = $Tally.Installed }
+        "Uninstalled" { $target = $Tally.Uninstalled }
         "AlreadyHad" { $target = $Tally.AlreadyHad }
         "Updated" { $target = $Tally.Updated }
         "ConfigChanged" { $target = $Tally.ConfigChanged }
@@ -20656,6 +20668,9 @@ function Format-WinToolPlanSummary {
     if ($Tally.Installed.Count -gt 0) {
         $parts.Add("Installed " + (Join-WinToolNameList -Name $Tally.Installed.ToArray()) + ".") | Out-Null
     }
+    if ($Tally.Uninstalled.Count -gt 0) {
+        $parts.Add((Get-WinToolText "msg.removed-n" (Join-WinToolNameList -Name $Tally.Uninstalled.ToArray()))) | Out-Null
+    }
     if ($Tally.AlreadyHad.Count -gt 0) {
         $parts.Add("Already had " + (Join-WinToolNameList -Name $Tally.AlreadyHad.ToArray()) + ".") | Out-Null
     }
@@ -20683,6 +20698,7 @@ function Get-WinToolOutcomeBucket {
     )
     switch ($Outcome) {
         "install" { return "Installed" }
+        "uninstall" { return "Uninstalled" }
         "already-had" { return "AlreadyHad" }
         "update" { return "Updated" }
         "config-changed" { return "ConfigChanged" }
@@ -36735,7 +36751,14 @@ function Start-WinToolAfterFirstFrame {
     $script:WinToolAfterFirstFrame = $true
     $script:WinToolAfterFirstFrameStep = 0
     $script:WinToolHomeCardReady = $false
-    Invoke-WinToolAfterFirstFrameStep
+    $timer = [System.Windows.Threading.DispatcherTimer]::new([System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    $timer.Interval = [TimeSpan]::FromMilliseconds(30)
+    Register-WinToolUiEvent -Control $timer -EventName "Tick" -Name "Continue startup" -Action {
+        $script:WinToolState.AfterFrameTimer.Stop()
+        Invoke-WinToolAfterFirstFrameStep
+    }
+    $script:WinToolState.AfterFrameTimer = $timer
+    $timer.Start()
 }
 
 function Invoke-WinToolAfterFirstFrameStep {
@@ -36833,7 +36856,7 @@ function Invoke-WinToolAfterFirstFrameStep {
         }
     }
     if ($again) {
-        Start-WinToolIdleWork -Expression "Invoke-WinToolAfterFirstFrameStep"
+        $script:WinToolState.AfterFrameTimer.Start()
     }
 }
 
@@ -37728,7 +37751,7 @@ function Stop-WinToolBackgroundWork {
         try { $script:WinToolState.Pump.Stop() } catch { $null = $_.Exception.Message }
         $script:WinToolState.Pump = $null
     }
-    foreach ($timerKey in @("HomeTimer", "HomeAnimTimer")) {
+    foreach ($timerKey in @("AfterFrameTimer", "HomeTimer", "HomeAnimTimer")) {
         if ($null -ne $script:WinToolState[$timerKey]) {
             try { $script:WinToolState[$timerKey].Stop() } catch { $null = $_.Exception.Message }
             $script:WinToolState[$timerKey] = $null

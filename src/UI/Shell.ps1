@@ -412,7 +412,14 @@ function Start-WinToolAfterFirstFrame {
     $script:WinToolAfterFirstFrame = $true
     $script:WinToolAfterFirstFrameStep = 0
     $script:WinToolHomeCardReady = $false
-    Invoke-WinToolAfterFirstFrameStep
+    $timer = [System.Windows.Threading.DispatcherTimer]::new([System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
+    $timer.Interval = [TimeSpan]::FromMilliseconds(30)
+    Register-WinToolUiEvent -Control $timer -EventName "Tick" -Name "Continue startup" -Action {
+        $script:WinToolState.AfterFrameTimer.Stop()
+        Invoke-WinToolAfterFirstFrameStep
+    }
+    $script:WinToolState.AfterFrameTimer = $timer
+    $timer.Start()
 }
 
 function Invoke-WinToolAfterFirstFrameStep {
@@ -510,7 +517,7 @@ function Invoke-WinToolAfterFirstFrameStep {
         }
     }
     if ($again) {
-        Start-WinToolIdleWork -Expression "Invoke-WinToolAfterFirstFrameStep"
+        $script:WinToolState.AfterFrameTimer.Start()
     }
 }
 
@@ -1405,7 +1412,7 @@ function Stop-WinToolBackgroundWork {
         try { $script:WinToolState.Pump.Stop() } catch { $null = $_.Exception.Message }
         $script:WinToolState.Pump = $null
     }
-    foreach ($timerKey in @("HomeTimer", "HomeAnimTimer")) {
+    foreach ($timerKey in @("AfterFrameTimer", "HomeTimer", "HomeAnimTimer")) {
         if ($null -ne $script:WinToolState[$timerKey]) {
             try { $script:WinToolState[$timerKey].Stop() } catch { $null = $_.Exception.Message }
             $script:WinToolState[$timerKey] = $null

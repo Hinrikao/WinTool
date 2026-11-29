@@ -2196,6 +2196,22 @@ Invoke-WinToolCase -Name "Package cache, chips, and apply skip already-installed
         $skipWt = Get-WinToolPlanStepDecision -Step $wt -Cache $cache
         Test-WinToolExpectation -Condition ((-not [bool]$skipWt.Run) -and [string]$skipWt.Outcome -eq "already-had") -Message "Apply skips Windows Terminal when it is already installed."
         $zoxide = @($steps | Where-Object { $_.Type -eq "winget" -and $_.Label -eq "Install zoxide" })[0]
+        $app = [pscustomobject]@{ Name = "Windows Terminal"; WingetId = $wt.WingetId }
+        foreach ($action in @("upgrade", "uninstall", "upgrade-all")) {
+            $step = if ($action -eq "upgrade-all") { Get-WinToolUpgradeAllPlan } else { Get-WinToolAppPlan -App $app -Action $action }
+            $decision = Set-WinToolPlanStepDecision -Step $step -Cache $cache
+            $arguments = @(Get-WinToolWingetArgument -Id $step.WingetId -Scope $step.Scope -Action (Get-WinToolWingetStepAction -Step $step))
+            $validCommand = if ($action -eq "upgrade-all") { $arguments[0] -eq "upgrade" -and $arguments -contains "--all" } else { $arguments[0] -eq $action -and $arguments -contains $wt.WingetId }
+            Test-WinToolExpectation -Condition ($decision.Run -and $decision.Action -eq $action -and $validCommand) -Message "The package cache preserves an explicit $action request."
+            $resultTally = New-WinToolPlanTally
+            Add-WinToolPlanStepOutcome -Tally $resultTally -Step $step -Outcome $decision.Outcome
+            if ($action -eq "uninstall") {
+                Test-WinToolExpectation -Condition ((Format-WinToolPlanSummary -Tally $resultTally) -eq (Get-WinToolText "msg.removed-n" $app.Name)) -Message "Removing an installed app is reported with its name."
+            }
+            else {
+                Test-WinToolExpectation -Condition ($resultTally.Updated.Count -eq 1) -Message "A requested upgrade is counted as an update."
+            }
+        }
         $applyZ = Get-WinToolPlanStepDecision -Step $zoxide -Cache $cache
         $updateZ = Get-WinToolPlanStepDecision -Step $zoxide -Cache $cache -Update
         Test-WinToolExpectation -Condition ((-not [bool]$applyZ.Run) -and [bool]$updateZ.Run -and [string]$updateZ.Action -eq "upgrade") -Message "Update upgrades zoxide when winget lists a newer version."
