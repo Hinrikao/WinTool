@@ -566,8 +566,12 @@ function Update-WinToolDriverRuntimeRow {
     if (-not [bool]$script:WinToolState.DriverScanned) { return }
     if ($null -eq $script:WinToolWindow) { return }
     $kept = New-Object System.Collections.Generic.List[object]
+    $previous = @{}
     foreach ($row in @($script:WinToolState.DriverRows)) {
-        if ([string]$row.Kind -eq "runtime" -or [string]$row.Kind -eq "gpu") { continue }
+        if ($row.Kind -in @("runtime", "gpu")) {
+            $previous[$row.Name] = $row
+            continue
+        }
         $kept.Add($row) | Out-Null
     }
     $gpus = New-Object System.Collections.Generic.List[string]
@@ -576,9 +580,20 @@ function Update-WinToolDriverRuntimeRow {
         if ([string]::IsNullOrWhiteSpace($name)) { $name = [string](Get-WinToolNote -Object $display -Name "Name" -Default "") }
         if (-not [string]::IsNullOrWhiteSpace($name) -and -not $gpus.Contains($name)) { $gpus.Add($name) | Out-Null }
     }
-    foreach ($row in @(Group-WinToolDriverRow -Device @() -Update @() -GpuName $gpus.ToArray())) {
-        $kept.Add($row) | Out-Null
+    $packages = @(Group-WinToolDriverRow -Device @() -Update @() -GpuName $gpus.ToArray())
+    $changed = $previous.Count -ne $packages.Count
+    foreach ($row in $packages) {
+        $old = $previous[$row.Name]
+        if ($null -ne $old -and $old.WingetId -eq $row.WingetId -and $old.Group -eq $row.Group -and $old.AvailableVersion -eq $row.AvailableVersion) {
+            # Preserve the user's selection when detection returns the same package status.
+            $kept.Add($old)
+        }
+        else {
+            $changed = $true
+            $kept.Add($row)
+        }
     }
+    if (-not $changed) { return }
     $script:WinToolState.DriverRows = $kept.ToArray()
     Show-WinToolDriverResult
     Sync-WinToolDriverToolCount
@@ -610,7 +625,6 @@ function Show-WinToolDriverResult {
     Add-WinToolDriverGroup -HostPanel $hostPanel -Title $runtimeTitle -Group "runtime" -Row $attention -Expanded $( $attention.Count -gt 0 )
     Add-WinToolDriverGroup -HostPanel $hostPanel -Title (Get-WinToolText "drivers.group.current") -Group "current" -Row $current -Expanded $false -Lazy
     Show-WinToolDriverMode
-    Update-WinToolDriverAdvanced
 }
 
 function Add-WinToolDriverGroup {

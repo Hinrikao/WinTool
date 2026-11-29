@@ -618,6 +618,13 @@ try {
     $null = Wait-WinToolFeature -TimeoutMs 120000 -Until { [bool]$script:WinToolState.DriverScanned -or -not [bool]$script:WinToolState.Busy }
     Test-WinToolFeatureUiState "Drivers scan"
     if ([bool]$script:WinToolState.DriverScanned) {
+        # Repeated detection of the same packages must leave the controls and selections intact.
+        Update-WinToolDriverRuntimeRow
+        $displayedRows = $script:WinToolState.DriverRows
+        Update-WinToolDriverRuntimeRow
+        if (-not [object]::ReferenceEquals($displayedRows, $script:WinToolState.DriverRows)) {
+            throw "Refreshing unchanged packages rebuilt the driver results."
+        }
         Add-WinToolFeatureResult -Name "Drivers scan" -Status "pass" -Detail ((@($script:WinToolState.DriverDevices).Count).ToString() + " devices")
     }
     else {
