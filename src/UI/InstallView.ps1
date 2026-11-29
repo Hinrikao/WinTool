@@ -760,8 +760,10 @@ function Complete-WinToolAppDetection {
     $cache.Module = $job.Sync.LocalPackages.Module
     $cache.Theme = $job.Sync.LocalPackages.Theme
     $script:WinToolConfigNeedCache = $null
-    try { Update-WinToolTerminalSummary } catch { $null = $_.Exception.Message }
-    try { Update-WinToolDriverRuntimeRow } catch { $null = $_.Exception.Message }
+    $script:WinToolState.PackageViewsPending = @{ Terminal = $true; Drivers = $true }
+    if ($script:WinToolState.ActiveView -in @("Terminal", "Drivers")) {
+        Start-WinToolIdleWork -Expression "Update-WinToolVisiblePackageView"
+    }
     if (@($counts.ByName).Count -gt 0) {
         Write-WinToolLog -Message ("Installed apps: found by name, outside winget: " + (@($counts.ByName) -join ", ")) -Level "info" -Diagnostic
     }
@@ -773,6 +775,16 @@ function Complete-WinToolAppDetection {
     if ($counts.Installed -eq 0 -and $installedIds.Count -eq 0 -and [string]::IsNullOrWhiteSpace($listText)) {
         Set-WinToolAppStatus -Text "winget returned nothing. See the log."
     }
+}
+
+function Update-WinToolVisiblePackageView {
+    if ($script:WinToolShuttingDown) { return }
+    $name = [string]$script:WinToolState.ActiveView
+    $pending = $script:WinToolState.PackageViewsPending
+    if ($null -eq $pending -or -not $pending[$name]) { return }
+    if ($name -eq "Terminal") { Update-WinToolTerminalSummary }
+    if ($name -eq "Drivers") { Update-WinToolDriverRuntimeRow }
+    $pending.Remove($name)
 }
 
 function Get-WinToolDetectedAppState {
@@ -816,6 +828,7 @@ function Set-WinToolAppState {
     if ($null -eq $State) {
         $State = Get-WinToolDetectedAppState -App $script:WinToolState.AppRows -StartApp $script:WinToolState.AppStartApps -InstalledId $InstalledId -UpgradeText $UpgradeText -ListText $ListText -DisplayName $DisplayName
     }
+    $countsChanged = -not $script:WinToolState.AppsDetected
     $installedCount = 0
     $updateCount = 0
     $installedIds = New-Object System.Collections.Generic.List[string]
@@ -824,7 +837,9 @@ function Set-WinToolAppState {
         $installed = $State.Installed.ContainsKey([string]$row.WingetId)
         $updateAvailable = $State.Updates.ContainsKey([string]$row.WingetId)
         $launch = $State.Launch[$row.WingetId]
-        if ($row.Installed -ne $installed -or $row.UpdateAvailable -ne $updateAvailable -or $row.LaunchId -ne $launch) {
+        $statusChanged = $row.Installed -ne $installed -or $row.UpdateAvailable -ne $updateAvailable
+        if ($statusChanged) { $countsChanged = $true }
+        if ($statusChanged -or $row.LaunchId -ne $launch) {
             $row.Installed = $installed
             $row.UpdateAvailable = $updateAvailable
             $row.LaunchId = $launch
@@ -836,8 +851,10 @@ function Set-WinToolAppState {
     $script:WinToolState.AppsDetected = $true
     Set-WinToolAppStatus -Text ("{0} installed, {1} with an update." -f $installedCount, $updateCount) -Show $false
     Clear-WinToolAppCardAction
-    Update-WinToolAppChip
-    Update-WinToolAppFilter
+    if ($countsChanged) {
+        Update-WinToolAppChip
+        if ($script:WinToolState.AppFilter -in @("installed", "updates")) { Update-WinToolAppFilter }
+    }
     return [pscustomobject]@{ Installed = $installedCount; Updates = $updateCount; ByName = $State.ByName; InstalledIds = $installedIds.ToArray(); UpdateIds = $updateIds.ToArray() }
 }
 

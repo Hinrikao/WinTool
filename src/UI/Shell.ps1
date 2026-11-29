@@ -370,6 +370,9 @@ function Complete-WinToolNavFollowUp {
     if ($Name -eq "Drivers") {
         Start-WinToolDriverInfoJob
     }
+    if ($Name -in @("Terminal", "Drivers")) {
+        Start-WinToolIdleWork -Expression "Update-WinToolVisiblePackageView"
+    }
 }
 
 function Initialize-WinToolDeferredView {
