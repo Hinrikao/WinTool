@@ -27,6 +27,8 @@ function Initialize-WinToolTweakView {
     $script:WinToolState.TweakRows = @()
     $script:WinToolState.TweakGroups = @()
     $script:WinToolState.TweakStateRead = $false
+    # A read still running belongs to the old rows.
+    $script:WinToolState.TweakStateGeneration = [int]$script:WinToolState.TweakStateGeneration + 1
     $script:WinToolState.TweakQueue = $null
     $groups = @{}
     $order = New-Object System.Collections.Generic.List[string]
@@ -410,7 +412,8 @@ function Update-WinToolTweakState {
     # Reads every tweak's current state from Windows and sets the switches.
     # A newer read wins over a background read that was already running.
     $script:WinToolState.TweakStateGeneration = [int]$script:WinToolState.TweakStateGeneration + 1
-    $script:WinToolState.TweakStateRead = $true
+    # With no rows yet there is nothing read; a later read must still run.
+    $script:WinToolState.TweakStateRead = (@($script:WinToolState.TweakRows).Count -gt 0)
     $probe = Get-WinToolTweakProbe
     $unknown = 0
     foreach ($row in @($script:WinToolState.TweakRows)) {
@@ -475,6 +478,9 @@ function Start-WinToolTweakStateRead {
         $script:WinToolState.TweakStateRead = $true
         return
     }
+    # Before the Tweaks rows exist there is nothing to read. Marking the read
+    # as done here left every switch unknown ("state of 0 tweaks").
+    if (@($script:WinToolState.TweakRows).Count -eq 0) { return }
     $payload = Get-WinToolTweakStatePayload
     $generation = [int]$script:WinToolState.TweakStateGeneration
     $job = Start-WinToolScriptJob -ScriptText (Get-WinToolTweakStateJobScript) -Argument @(,$payload)
@@ -483,6 +489,25 @@ function Start-WinToolTweakStateRead {
 }
 
 function Complete-WinToolTweakStateRead {
+    Complete-WinToolTweakStateReadResult
+    $pending = $script:WinToolState.HomeTweakFixPending
+    if ($null -eq $pending -or $null -ne $script:WinToolState.TweakStateJob) { return }
+    $script:WinToolState.HomeTweakFixPending = $null
+    if ($script:WinToolState.TweakStateRead) {
+        $null = Start-WinToolHomeTweakFix -NoConfirm:([bool]$pending.NoConfirm)
+        return
+    }
+    # The read failed: give the Home row back instead of waiting forever.
+    $hs = $script:WinToolState.Home
+    if ($null -ne $hs) {
+        $hs.Pending.Remove("tweaks")
+        $hs.Phase = "done"
+        Sync-WinToolHomeTweakRow
+        Sync-WinToolHomeHeader
+    }
+}
+
+function Complete-WinToolTweakStateReadResult {
     $job = $script:WinToolState.TweakStateJob
     if ($null -eq $job) { return }
     $generation = 0
@@ -492,8 +517,12 @@ function Complete-WinToolTweakStateRead {
     $lines = [string]$job.Sync.Lines
     Stop-WinToolThread -Job $job
     $script:WinToolState.TweakStateJob = $null
-    if ($generation -ne [int]$script:WinToolState.TweakStateGeneration) { return }
+    if ($generation -ne [int]$script:WinToolState.TweakStateGeneration) {
+        if ([string]$script:WinToolState.ActiveView -in @("Tweaks", "Config")) { Start-WinToolTweakStateRead }
+        return
+    }
     if ($script:WinToolState.TweakStateRead) { return }
+    if (@($script:WinToolState.TweakRows).Count -eq 0) { return }
     if (-not $ok) {
         Write-WinToolLog -Message ((Get-WinToolText "msg.tweaks-could-not-read-the-current-state-n") -f $errorText) -Level "warn" -Diagnostic
         return

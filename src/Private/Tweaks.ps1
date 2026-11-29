@@ -114,8 +114,13 @@ function Get-WinToolRestorePointScript {
 param($Sync, $Description)
 $ErrorActionPreference = "Stop"
 try {
+    # Enable-ComputerRestore and Checkpoint-Computer only exist in Windows
+    # PowerShell 5.1. The SystemRestore WMI class works in 5.1 and 7.
     $drive = $env:SystemDrive + "\"
-    Enable-ComputerRestore -Drive $drive
+    $enable = Invoke-CimMethod -Namespace "root/default" -ClassName "SystemRestore" -MethodName "Enable" -Arguments @{ Drive = $drive }
+    if ($null -ne $enable -and [int]$enable.ReturnValue -ne 0 -and [int]$enable.ReturnValue -ne 1056) {
+        throw ("System Restore could not be turned on for {0} (error {1})." -f $drive, [int]$enable.ReturnValue)
+    }
     $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore"
     $hadFrequency = $false
     $previousFrequency = 0
@@ -131,7 +136,17 @@ try {
     }
     New-ItemProperty -LiteralPath $key -Name "SystemRestorePointCreationFrequency" -PropertyType DWord -Value 0 -Force | Out-Null
     try {
-        Checkpoint-Computer -Description $Description -RestorePointType MODIFY_SETTINGS
+        # Type 12 is MODIFY_SETTINGS, event 100 is BEGIN_SYSTEM_CHANGE.
+        $created = Invoke-CimMethod -Namespace "root/default" -ClassName "SystemRestore" -MethodName "CreateRestorePoint" -Arguments @{
+            Description      = [string]$Description
+            RestorePointType = [uint32]12
+            EventType        = [uint32]100
+        }
+        if ($null -eq $created -or [int]$created.ReturnValue -ne 0) {
+            $code = -1
+            if ($null -ne $created) { $code = [int]$created.ReturnValue }
+            throw ("Windows did not create the restore point (error {0})." -f $code)
+        }
     }
     finally {
         if ($hadFrequency) {

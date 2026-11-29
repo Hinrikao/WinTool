@@ -385,25 +385,6 @@ function Complete-WinToolPreviewThemeDownload {
     }
 }
 
-function New-WinToolTerminalPreview {
-    param($Segments)
-    $border = New-Object System.Windows.Controls.Border
-    $border.CornerRadius = [System.Windows.CornerRadius]::new(8)
-    $border.Padding = [System.Windows.Thickness]::new(12)
-    $border.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, "BrushLog")
-    $text = New-Object System.Windows.Controls.TextBlock
-    Set-WinToolPreviewFontFamily -Element $text
-    $text.SetResourceReference([System.Windows.Controls.TextBlock]::FontSizeProperty, "FontSizeBody")
-    $text.TextWrapping = "Wrap"
-    foreach ($segment in @($Segments)) {
-        $color = [string]$segment.color
-        if ([string]::IsNullOrWhiteSpace($color)) { $color = [string]$segment.fg }
-        Add-WinToolPreviewRun -Inlines $text.Inlines -Segment ([pscustomobject]@{ Text = [string]$segment.text; Foreground = $color; Background = [string]$segment.bg })
-    }
-    $border.Child = $text
-    return $border
-}
-
 function Update-WinToolTerminalCatalogOnline {
     if ($null -ne $script:WinToolState.CatalogJob) {
         return

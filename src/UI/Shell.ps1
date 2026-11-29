@@ -524,14 +524,6 @@ function Invoke-WinToolAfterFirstFrameStep {
     }
 }
 
-function Start-WinToolNavWarmup {
-    # Measures each page once while Home is on screen, so the first click
-    # does not pay for building that page.
-    # Heavy pages (Install, Terminal, Tweaks, Drivers) block the dispatcher for
-    # hundreds of milliseconds to several seconds. They are built on first click.
-    $script:WinToolState.WarmViews = @()
-}
-
 function Invoke-WinToolNavWarmupStep {
     if ($script:WinToolShuttingDown) { return }
     $pending = @($script:WinToolState.WarmViews)

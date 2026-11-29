@@ -678,16 +678,7 @@ function Start-WinToolAppDetection {
     # The worker receives plain catalog data, never WPF controls.
     $catalog = @($script:WinToolState.AppRows | Select-Object WingetId, Name, DetectNames)
     $terminalIds = @(Get-WinToolTerminalWingetId)
-    $functions = @(
-        "Get-WinToolWingetCandidate", "Test-WinToolWindows", "Sync-WinToolProcessPath",
-        "Import-WinToolAppxModule", "ConvertFrom-WinToolWingetExport", "Get-WinToolNote",
-        "Get-WinToolDetectedAppState", "Resolve-WinToolAppState", "Find-WinToolWingetIdInText",
-        "Get-WinToolTruncatedIdPrefix", "Find-WinToolAppByName", "ConvertTo-WinToolAppNameKey",
-        "Resolve-WinToolAppLaunchId", "Update-WinToolLocalPackageCache", "Get-WinToolPackageCache",
-        "New-WinToolPackageCache", "New-WinToolIdSet", "Get-WinToolDefaultModuleRoot",
-        "Get-WinToolModuleFolderVersion", "ConvertTo-WinToolModuleVersion", "Get-WinToolModuleCacheKey"
-    )
-    $job = Start-WinToolScriptJob -ScriptText (Get-WinToolAppDetectionScript) -Argument @($candidates, $exportPath, $catalog, $terminalIds) -FunctionName $functions
+    $job = Start-WinToolScriptJob -ScriptText (Get-WinToolAppDetectionScript) -Argument @($candidates, $exportPath, $catalog, $terminalIds)
     $job | Add-Member -NotePropertyName Started -NotePropertyValue ([DateTime]::UtcNow)
     $script:WinToolState.DetectJob = $job
 }

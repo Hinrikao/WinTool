@@ -12,13 +12,6 @@ function Get-WinToolUi {
     return $control
 }
 
-function Get-WinToolBrush {
-    param(
-        [Parameter(Mandatory = $true)][string]$Key
-    )
-    return $script:WinToolWindow.FindResource($Key)
-}
-
 function New-WinToolText {
     param(
         [Parameter(Mandatory = $true)][string]$Text,

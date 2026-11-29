@@ -2,10 +2,6 @@
 # SPDX-License-Identifier: MIT
 #requires -Version 5.1
 
-function Test-WinToolIsWindowsPowerShell {
-    return ($PSVersionTable.PSEdition -ne "Core")
-}
-
 function Get-WinToolPowerShell7Path {
     Sync-WinToolProcessPath
     $command = Get-Command -Name "pwsh.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
@@ -22,29 +18,6 @@ function Get-WinToolPowerShell7Path {
         }
     }
     return $null
-}
-
-function Test-WinToolPowerShell7Installed {
-    return -not [string]::IsNullOrWhiteSpace((Get-WinToolPowerShell7Path))
-}
-
-function Test-WinToolWindowsTerminalInstalled {
-    if (-not [string]::IsNullOrWhiteSpace($env:WT_SESSION)) {
-        return $true
-    }
-    $command = Get-Command -Name "wt.exe" -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
-    if ($null -ne $command -and -not [string]::IsNullOrWhiteSpace([string]$command.Source)) {
-        return $true
-    }
-    foreach ($candidate in @(
-            ([string]$env:LOCALAPPDATA + "\Microsoft\WindowsApps\wt.exe"),
-            ([string]$env:ProgramFiles + "\Windows Terminal\wt.exe")
-        )) {
-        if (-not [string]::IsNullOrWhiteSpace($candidate) -and (Test-Path -LiteralPath $candidate)) {
-            return $true
-        }
-    }
-    return $false
 }
 
 function Test-WinToolIsPowerShell7 {

@@ -63,6 +63,22 @@ jobs:
           path: ${{ runner.temp }}\wintool-shots
           if-no-files-found: ignore
 
+  compat:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Run the non-UI parts under PowerShell 7
+        shell: pwsh
+        timeout-minutes: 10
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolCompat.ps1
+
+      - name: Run the non-UI parts under Windows PowerShell 5.1
+        shell: powershell
+        timeout-minutes: 10
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolCompat.ps1
+
   wsl-script:
     runs-on: ubuntu-latest
     steps:

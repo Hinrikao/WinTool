@@ -275,15 +275,3 @@ function Get-WinToolWslShellPlan {
     }
     return @(Get-WinToolWslStep -Distro $Distro -PromptId $PromptId -PromptStyle $PromptStyle -Font $font -Install ([bool]$Install) -Shell $true)
 }
-
-function Invoke-WinToolWslShellSetup {
-    param(
-        [string]$Distro = "Ubuntu",
-        [string]$PromptId = "oh-my-posh",
-        [string]$PromptStyle = "jandedobbeleer",
-        [string]$FontId = "cascadiacode-nf",
-        [switch]$Install
-    )
-    $plan = @(Get-WinToolWslShellPlan -Distro $Distro -PromptId $PromptId -PromptStyle $PromptStyle -FontId $FontId -Install:$Install)
-    Invoke-WinToolPlan -Step $plan
-}

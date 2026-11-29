@@ -200,36 +200,55 @@ function Read-WinToolHelperLine {
 }
 
 function Get-WinToolHelperIsolatedSendScript {
-    return {
-        param($Client, $Operation, $Payload, $TimeoutSeconds)
-        if ($null -eq $TimeoutSeconds -or [int]$TimeoutSeconds -le 0) { $TimeoutSeconds = 600 }
-        $id = [guid]::NewGuid().ToString("N")
-        $message = @{ id = $id; op = [string]$Operation }
-        if ($null -ne $Payload) {
-            foreach ($key in @($Payload.Keys)) { $message[$key] = $Payload[$key] }
-        }
-        $json = $message | ConvertTo-Json -Compress -Depth 20
-        $Client.Writer.WriteLine($json)
-        $Client.Writer.Flush()
-        $deadline = [DateTime]::UtcNow.AddSeconds([int]$TimeoutSeconds)
-        $logs = New-Object System.Collections.Generic.List[object]
-        while ([DateTime]::UtcNow -lt $deadline) {
-            $line = $Client.Reader.ReadLine()
-            if ($null -eq $line) { throw "helper-closed" }
-            $reply = $line | ConvertFrom-Json
-            if ([string]$reply.id -ne $id) { continue }
-            $kind = [string]$reply.type
-            if ($kind -eq "log") {
-                $logs.Add([pscustomobject]@{ Level = [string]$reply.level; Message = [string]$reply.message })
-                continue
-            }
-            if ($kind -eq "error") {
-                return [pscustomobject]@{ Ok = $false; Result = $null; Message = [string]$reply.message; Logs = $logs.ToArray() }
-            }
-            return [pscustomobject]@{ Ok = $true; Result = $reply.result; Message = ""; Logs = $logs.ToArray() }
-        }
-        throw "helper-timeout"
+    # Returned as text. A background runspace must build its own scriptblock
+    # from it: a scriptblock made here belongs to the window's runspace, and
+    # running it on another thread corrupts that runspace's scopes (WinTool
+    # functions and even New-Object then stop being found).
+    return @'
+param($Client, $Operation, $Payload, $TimeoutSeconds)
+if ($null -eq $TimeoutSeconds -or [int]$TimeoutSeconds -le 0) { $TimeoutSeconds = 600 }
+$gate = $Client.Gate
+if (-not $gate.Wait([TimeSpan]::FromSeconds([int]$TimeoutSeconds))) { throw "helper-busy" }
+try {
+    $id = [guid]::NewGuid().ToString("N")
+    $message = @{ id = $id; op = [string]$Operation }
+    if ($null -ne $Payload) {
+        foreach ($key in @($Payload.Keys)) { $message[$key] = $Payload[$key] }
     }
+    $json = (($message | ConvertTo-Json -Compress -Depth 20) -replace "\r?\n", " ")
+    $Client.Writer.WriteLine($json)
+    $Client.Writer.Flush()
+    $deadline = [DateTime]::UtcNow.AddSeconds([int]$TimeoutSeconds)
+    $logs = [System.Collections.Generic.List[object]]::new()
+    while ([DateTime]::UtcNow -lt $deadline) {
+        $line = $Client.Reader.ReadLine()
+        if ($null -eq $line) { throw "helper-closed" }
+        $reply = $line | ConvertFrom-Json
+        if ([string]$reply.id -ne $id) { continue }
+        $kind = [string]$reply.type
+        if ($kind -eq "log") {
+            $logs.Add([pscustomobject]@{ Level = [string]$reply.level; Message = [string]$reply.message })
+            continue
+        }
+        if ($kind -eq "error") {
+            return [pscustomobject]@{ Ok = $false; Result = $null; Message = [string]$reply.message; Logs = $logs.ToArray() }
+        }
+        return [pscustomobject]@{ Ok = $true; Result = $reply.result; Message = ""; Logs = $logs.ToArray() }
+    }
+    throw "helper-timeout"
+}
+finally {
+    [void]$gate.Release()
+}
+'@
+}
+
+function New-WinToolHelperJobRunspace {
+    # Default session state: the job scripts only use built-in cmdlets.
+    $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
+    $runspace = [runspacefactory]::CreateRunspace($state)
+    $runspace.Open()
+    return $runspace
 }
 
 function Get-WinToolHelperMessageProperty {
@@ -408,7 +427,7 @@ function Connect-WinToolHelperClient {
         $reader = [System.IO.StreamReader]::new($pipe, [Text.Encoding]::UTF8, $false, 4096, $true)
         $writer = [System.IO.StreamWriter]::new($pipe, [Text.Encoding]::UTF8, 4096, $true)
         $writer.AutoFlush = $true
-        $script:WinToolHelperClient = [pscustomobject]@{ Pipe = $pipe; Reader = $reader; Writer = $writer }
+        $script:WinToolHelperClient = [pscustomobject]@{ Pipe = $pipe; Reader = $reader; Writer = $writer; Gate = [System.Threading.SemaphoreSlim]::new(1, 1) }
     }
     catch {
         $cancel.Cancel()
@@ -455,6 +474,34 @@ function Send-WinToolHelperCommand {
     if (-not $connected) {
         throw (Get-WinToolText "error.helperFailed")
     }
+    # One request at a time on the pipe. A background job (restore point,
+    # driver script) may hold it; wait while the window keeps painting.
+    $gate = $Client.Gate
+    $entered = $false
+    if ($null -ne $gate) {
+        $deadline = [DateTime]::UtcNow.AddSeconds($TimeoutSeconds)
+        $enter = $gate.WaitAsync([TimeSpan]::FromSeconds($TimeoutSeconds))
+        Wait-WinToolHelperTask -Task $enter -Deadline $deadline -Process $script:WinToolHelperProcess
+        if (-not $enter.GetAwaiter().GetResult()) {
+            throw (Get-WinToolText "error.helperTimeout")
+        }
+        $entered = $true
+    }
+    try {
+        return (Send-WinToolHelperCommandLocked -Client $Client -Operation $Operation -Payload $Payload -TimeoutSeconds $TimeoutSeconds)
+    }
+    finally {
+        if ($entered) { [void]$gate.Release() }
+    }
+}
+
+function Send-WinToolHelperCommandLocked {
+    param(
+        [Parameter(Mandatory = $true)]$Client,
+        [Parameter(Mandatory = $true)][string]$Operation,
+        $Payload,
+        [int]$TimeoutSeconds = 600
+    )
     $id = [guid]::NewGuid().ToString("N")
     $message = @{
         id   = $id
@@ -592,22 +639,6 @@ function Request-WinToolElevatedHelper {
     finally { $script:WinToolHelperStarting = $false }
 }
 
-function Invoke-WinToolHelperPlan {
-    param($Step)
-    $payload = @{
-        steps = @($Step)
-    }
-    $result = Send-WinToolHelperCommand -Operation "invoke-plan" -Payload $payload
-    if (-not [bool]$result.Ok) {
-        $message = [string]$result.Message
-        if ([string]::IsNullOrWhiteSpace($message)) {
-            $message = Get-WinToolText "error.helperFailed"
-        }
-        Write-WinToolLog -Message $message -Level "error"
-    }
-    return $result
-}
-
 function Invoke-WinToolHelperTweakChange {
     param(
         $TweakId,
@@ -620,14 +651,6 @@ function Invoke-WinToolHelperTweakChange {
     return (Send-WinToolHelperCommand -Operation "invoke-tweak" -Payload $payload)
 }
 
-function Start-WinToolHelperScriptJob {
-    param(
-        [Parameter(Mandatory = $true)][string]$Factory,
-        [object[]]$Argument
-    )
-    return (Start-WinToolHelperScriptJobLocal -Factory $Factory -Argument $Argument)
-}
-
 function Start-WinToolHelperScriptJobLocal {
     param(
         [Parameter(Mandatory = $true)][string]$Factory,
@@ -638,58 +661,16 @@ function Start-WinToolHelperScriptJobLocal {
         Ok    = $false
         Error = $null
     })
-    $thread = [System.Threading.Thread]::new({
-            param($State)
-            try {
-                $payload = @{ factory = [string]$State.Factory }
-                if ($null -ne $State.Argument) {
-                    $payload["argument"] = @($State.Argument)
-                }
-                $result = Send-WinToolHelperCommand -Operation "run-script" -Payload $payload
-                if ([bool]$result.Ok) {
-                    $State.Sync.Ok = $true
-                    $value = $result.Result
-                    if ($value -is [System.Collections.IDictionary]) {
-                        foreach ($key in @($value.Keys)) {
-                            $State.Sync[$key] = $value[$key]
-                        }
-                    }
-                    elseif ($null -ne $value -and $null -ne $value.PSObject) {
-                        foreach ($property in $value.PSObject.Properties) {
-                            $State.Sync[$property.Name] = $property.Value
-                        }
-                    }
-                }
-                else {
-                    $State.Sync.Error = [string]$result.Message
-                }
-            }
-            catch {
-                $State.Sync.Error = $_.Exception.Message
-            }
-            finally {
-                $State.Sync.Done = $true
-            }
-        })
-    # PowerShell 5.1 scriptblocks used as ThreadStart cannot take param this
-    # way reliably. Use a runspace that is created from this session.
-    $runspace = [runspacefactory]::CreateRunspace($Host)
-    $runspace.Open()
+    $runspace = New-WinToolHelperJobRunspace
     $powershell = [powershell]::Create()
     $powershell.Runspace = $runspace
-    $null = $thread
-    $script:WinToolHelperJobState = @{
-        Sync     = $sync
-        Factory  = $Factory
-        Argument = @($Argument)
-    }
     [void]$powershell.AddScript({
             param($Send, $Sync, $Factory, $Argument, $Client)
             $ErrorActionPreference = "Stop"
             try {
                 $payload = @{ factory = [string]$Factory }
                 if ($null -ne $Argument) { $payload["argument"] = @($Argument) }
-                $result = & $Send $Client "run-script" $payload 600
+                $result = & ([scriptblock]::Create([string]$Send)) $Client "run-script" $payload 600
                 if ([bool]$result.Ok) {
                     $Sync.Ok = $true
                     $value = $result.Result
@@ -771,14 +752,13 @@ function Start-WinToolHelperRestorePointJob {
         Ok    = $false
         Error = $null
     })
-    $runspace = [runspacefactory]::CreateRunspace($Host)
-    $runspace.Open()
+    $runspace = New-WinToolHelperJobRunspace
     $powershell = [powershell]::Create()
     $powershell.Runspace = $runspace
     [void]$powershell.AddScript({
             param($Send, $Sync, $Description, $Client)
             try {
-                $result = & $Send $Client "restore-point" @{ description = [string]$Description } 180
+                $result = & ([scriptblock]::Create([string]$Send)) $Client "restore-point" @{ description = [string]$Description } 180
                 $Sync.Ok = [bool]$result.Ok
                 if (-not $Sync.Ok) {
                     $Sync.Error = [string]$result.Message
@@ -838,8 +818,7 @@ function Start-WinToolHelperPlanAsync {
         Error   = $null
         Message = ""
     })
-    $runspace = [runspacefactory]::CreateRunspace($Host)
-    $runspace.Open()
+    $runspace = New-WinToolHelperJobRunspace
     $powershell = [powershell]::Create()
     $powershell.Runspace = $runspace
     # Keep logging on this session: the send function is invoked from the
@@ -847,7 +826,7 @@ function Start-WinToolHelperPlanAsync {
     [void]$powershell.AddScript({
             param($Send, $Sync, $Steps, $Client)
             try {
-                $result = & $Send $Client "invoke-plan" @{ steps = $Steps } 3600
+                $result = & ([scriptblock]::Create([string]$Send)) $Client "invoke-plan" @{ steps = $Steps } 3600
                 $Sync.Ok = [bool]$result.Ok
                 $Sync.Message = [string]$result.Message
                 if ($null -ne $result.Logs) {

@@ -311,13 +311,6 @@ function Stop-WinToolDispatcherHeartbeat {
     }
 }
 
-function Get-WinToolDispatcherGap {
-    if ($null -eq $script:WinToolDispatcherGaps) {
-        return , @()
-    }
-    return , $script:WinToolDispatcherGaps.ToArray()
-}
-
 function Write-WinToolStartupPhaseTable {
     Write-Output "----- startup phase table -----"
     Write-Output ("{0,-42} {1,8}" -f "Phase", "ms")

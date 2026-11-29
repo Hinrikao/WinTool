@@ -1018,28 +1018,6 @@ function Get-WinToolBannerCommandline {
     }
 }
 
-function Restore-WinToolBannerCommandline {
-    param(
-        [string]$Kind,
-        [string]$Commandline,
-        [string]$Previous
-    )
-    if ($null -ne $Previous) {
-        return $Previous
-    }
-    switch ($Kind) {
-        "powershell" { return (Remove-WinToolCommandToken -Commandline $Commandline -Token "-NoLogo") }
-        "pwsh" { return (Remove-WinToolCommandToken -Commandline $Commandline -Token "-NoLogo") }
-        "vsdev-ps" {
-            $updated = Remove-WinToolCommandToken -Commandline $Commandline -Token "-NoLogo"
-            return (Remove-WinToolVsDevNoLogo -Commandline $updated -Previous $null)
-        }
-        "cmd" { return (Remove-WinToolCmdClearCommand -Commandline $Commandline -Previous $null) }
-        "vsdev-cmd" { return (Remove-WinToolVsDevNoLogo -Commandline $Commandline -Previous $null) }
-        default { return $Commandline }
-    }
-}
-
 function Get-WinToolJsoncProfileMatch {
     param(
         $Object,

@@ -1,0 +1,243 @@
+# Copyright (c) 2026 Henrique
+# SPDX-License-Identifier: MIT
+#requires -Version 5.1
+
+<#
+.SYNOPSIS
+    Run the non-UI parts of WinTool in the current PowerShell edition.
+.DESCRIPTION
+    Run this under both Windows PowerShell 5.1 and PowerShell 7. It checks
+    that the restore point path, the Appx and DISM module loaders, background
+    jobs, the helper pipe and the compiled types work, and that none of them
+    leaves the session without its core cmdlets or WinTool functions.
+#>
+$ErrorActionPreference = "Stop"
+if ($env:OS -ne "Windows_NT") {
+    Write-Output "Skipping the compatibility test: it runs on Windows."
+    exit 0
+}
+
+$script:WinToolRoot = Split-Path -Parent $PSScriptRoot
+$script:WinToolEmbedded = $null
+$script:WinToolApplyProfile = $null
+$script:WinToolUnattended = $false
+$script:WinToolShowConsole = $false
+$script:WinToolEntryPath = Join-Path $script:WinToolRoot "wintool.ps1"
+$script:WinToolVersion = ([System.IO.File]::ReadAllText((Join-Path $script:WinToolRoot "build/version.txt"))).Trim()
+foreach ($relative in [System.IO.File]::ReadAllLines((Join-Path $script:WinToolRoot "build/files.txt"))) {
+    $trimmed = $relative.Trim()
+    if ([string]::IsNullOrWhiteSpace($trimmed) -or $trimmed.StartsWith("#")) { continue }
+    . (Join-Path $script:WinToolRoot ($trimmed -replace '\\', '/'))
+}
+Initialize-WinToolLocale -Language en -Force | Out-Null
+
+$edition = "{0} {1}" -f $PSVersionTable.PSEdition, $PSVersionTable.PSVersion
+Write-Output ("Compatibility test on PowerShell " + $edition)
+$failures = New-Object System.Collections.Generic.List[string]
+$notFound = '(?i)not recognized|n.o . reconhecido|CommandNotFound|ObjectNotFound'
+
+# Programs a job may call that a CI runner does not have.
+$script:WinToolExternalCommand = @("winget", "winget.exe", "wsl", "wsl.exe", "oh-my-posh", "starship", "zoxide", "Delete-DeliveryOptimizationCache")
+
+function Get-WinToolJobScriptSet {
+    # Every script WinTool runs in a background runspace or the helper.
+    $set = New-Object System.Collections.Generic.List[object]
+    foreach ($name in @((Get-ChildItem Function: | Where-Object { $_.Name -match '^Get-WinTool\w*Script$' }).Name)) {
+        $command = Get-Command -Name $name
+        $mandatory = @($command.Parameters.Values | Where-Object { @($_.Attributes | Where-Object { $_ -is [System.Management.Automation.ParameterAttribute] -and $_.Mandatory }).Count -gt 0 })
+        if ($mandatory.Count -gt 0) { continue }
+        $text = & $name
+        if ($text -is [string]) { $set.Add([pscustomobject]@{ Name = $name; Text = $text }) }
+    }
+    foreach ($id in @("junk", "clean", "tweaks", "startup", "drivers", "disk", "info", "sampler")) {
+        $set.Add([pscustomobject]@{ Name = "Get-WinToolHomeCheckScript $id"; Text = (Get-WinToolHomeCheckScript -Id $id) })
+    }
+    foreach ($fix in @(Get-WinToolFixScriptName)) {
+        $set.Add([pscustomobject]@{ Name = "Get-WinToolFixScript $fix"; Text = (Get-WinToolFixScript -Name $fix) })
+    }
+    return $set.ToArray()
+}
+
+function Test-WinToolJobScriptCommand {
+    # Each command a job script calls must exist in that job: a function the
+    # script defines, a WinTool function copied in by New-WinToolJobSessionState,
+    # or a command in the default session state of this PowerShell edition.
+    $problems = New-Object System.Collections.Generic.List[string]
+    $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
+    $runspace = [runspacefactory]::CreateRunspace($state)
+    $runspace.Open()
+    try {
+        foreach ($entry in @(Get-WinToolJobScriptSet)) {
+            $closure = @(Get-WinToolFunctionClosure -ScriptText $entry.Text)
+            $guarded = @([regex]::Matches($entry.Text, 'Get-Command\s+(?:-Name\s+)?["'']?([\w.-]+)') | ForEach-Object { $_.Groups[1].Value })
+            foreach ($name in @(Get-WinToolScriptCommandName -ScriptText $entry.Text)) {
+                if ($closure -contains $name -or $guarded -contains $name -or $script:WinToolExternalCommand -contains $name) { continue }
+                if ($name -match '-WinTool') {
+                    $problems.Add(("{0} calls {1}, which WinTool does not define." -f $entry.Name, $name))
+                    continue
+                }
+                $probe = [powershell]::Create()
+                $probe.Runspace = $runspace
+                try {
+                    $found = @($probe.AddCommand("Get-Command").AddParameter("Name", $name).AddParameter("ErrorAction", "SilentlyContinue").Invoke())
+                }
+                finally { $probe.Dispose() }
+                if ($found.Count -eq 0) {
+                    $problems.Add(("{0} calls {1}, which PowerShell {2} does not have." -f $entry.Name, $name, $PSVersionTable.PSVersion))
+                }
+            }
+        }
+    }
+    finally { $runspace.Dispose() }
+    return $problems.ToArray()
+}
+
+function Assert-WinToolSessionIntact {
+    param([string]$After)
+    foreach ($name in @("New-Object", "Get-Item", "New-ItemProperty", "ConvertTo-Json", "Get-CimInstance", "Stop-WinToolBackgroundWork", "Import-WinToolAppxModule", "Start-WinToolScriptJob")) {
+        if ($null -eq (Get-Command -Name $name -ErrorAction SilentlyContinue)) {
+            $failures.Add(("{0}: {1} is no longer available." -f $After, $name))
+        }
+    }
+    try { $null = New-Object System.Collections.Generic.List[string] }
+    catch { $failures.Add(("{0}: New-Object failed: {1}" -f $After, $_.Exception.Message)) }
+}
+
+function Wait-WinToolTestJob {
+    param($Job, [int]$Seconds = 120)
+    $deadline = [DateTime]::UtcNow.AddSeconds($Seconds)
+    while (-not $Job.Sync.Done -and [DateTime]::UtcNow -lt $deadline) { Start-Sleep -Milliseconds 100 }
+    $done = [bool]$Job.Sync.Done
+    try { $Job.PowerShell.Dispose() } catch { $null = $_.Exception.Message }
+    try { $Job.Runspace.Dispose() } catch { $null = $_.Exception.Message }
+    return $done
+}
+
+function Invoke-WinToolCompatStep {
+    param([string]$Name, [scriptblock]$Body)
+    $time = [System.Diagnostics.Stopwatch]::StartNew()
+    try {
+        & $Body
+        Write-Output ("[ok]   {0} ({1} ms)" -f $Name, $time.ElapsedMilliseconds)
+    }
+    catch {
+        $failures.Add(("{0}: {1}" -f $Name, $_.Exception.Message))
+        Write-Output ("[fail] {0}: {1}" -f $Name, $_.Exception.Message)
+    }
+    Assert-WinToolSessionIntact -After $Name
+}
+
+Invoke-WinToolCompatStep -Name "Compiled types" -Body {
+    Add-Type -AssemblyName PresentationFramework
+    Add-Type -AssemblyName PresentationCore
+    Add-Type -AssemblyName WindowsBase
+    Initialize-WinToolCompiledType
+    foreach ($type in @("WinToolThemeEntry", "WinTool.NativeMethods", "WinToolProcessPipe", "WinToolFontLoader")) {
+        if ($null -eq ($type -as [type])) { throw "$type did not compile." }
+    }
+}
+
+Invoke-WinToolCompatStep -Name "Helper pipe" -Body {
+    $pipe = New-WinToolHelperServerPipe -Name ("WinTool.Compat." + [guid]::NewGuid().ToString("N"))
+    $pipe.Dispose()
+}
+
+Invoke-WinToolCompatStep -Name "Appx module" -Body {
+    Import-WinToolAppxModule
+    $null = @(Get-AppxPackage -Name "Microsoft.DesktopAppInstaller" -ErrorAction SilentlyContinue)
+}
+
+Invoke-WinToolCompatStep -Name "DISM module" -Body {
+    Import-WinToolDismModule
+    if ($null -eq (Get-Command -Name Get-WindowsOptionalFeature -ErrorAction SilentlyContinue)) { throw "Get-WindowsOptionalFeature is missing." }
+}
+
+Invoke-WinToolCompatStep -Name "Restore point in this session" -Body {
+    try { Invoke-WinToolRestorePoint -Description "WinTool compatibility test" }
+    catch {
+        # Windows Server runners may not support System Restore. A missing
+        # command is still a bug.
+        if ($_.Exception.Message -match $notFound) { throw }
+        Write-Output ("       restore point refused by this machine: " + $_.Exception.Message)
+    }
+}
+
+Invoke-WinToolCompatStep -Name "Restore point in a background job" -Body {
+    $job = Start-WinToolScriptJob -ScriptText (Get-WinToolRestorePointScript) -Argument @("WinTool compatibility job")
+    if (-not (Wait-WinToolTestJob -Job $job -Seconds 180)) { throw "The restore point job did not finish." }
+    if (-not $job.Sync.Ok) {
+        if ([string]$job.Sync.Error -match $notFound) { throw ([string]$job.Sync.Error) }
+        Write-Output ("       restore point refused by this machine: " + [string]$job.Sync.Error)
+    }
+}
+
+Invoke-WinToolCompatStep -Name "Every background job script resolves its commands" -Body {
+    $problems = @(Test-WinToolJobScriptCommand)
+    if ($problems.Count -gt 0) { throw ($problems -join "; ") }
+}
+
+Invoke-WinToolCompatStep -Name "Tweak state job" -Body {
+    $catalog = Get-WinToolTweakCatalog
+    $tweaks = @(Get-WinToolNote -Object $catalog -Name "tweaks" -Default @())
+    if ($tweaks.Count -eq 0) { throw "The tweak catalog is empty." }
+    $script:WinToolState = @{ TweakRows = @($tweaks | ForEach-Object { [pscustomobject]@{ Id = [string]$_.id; Tweak = $_ } }) }
+    $payload = Get-WinToolTweakStatePayload
+    $job = Start-WinToolScriptJob -ScriptText (Get-WinToolTweakStateJobScript) -Argument @(, $payload)
+    if (-not (Wait-WinToolTestJob -Job $job -Seconds 120)) { throw "The tweak state job did not finish." }
+    if (-not $job.Sync.Ok) { throw ("The tweak state job failed: " + [string]$job.Sync.Error) }
+    $read = @(([string]$job.Sync.Lines) -split "`n" | Where-Object { $_ -match "`t(on|off)$" })
+    Write-Output ("       {0} of {1} tweaks have a known state." -f $read.Count, $tweaks.Count)
+    if ($read.Count -eq 0) { throw "The tweak state job read no tweak." }
+}
+
+Invoke-WinToolCompatStep -Name "Home tweaks check job" -Body {
+    $recommended = @(Get-WinToolPresetTweak -Catalog (Get-WinToolTweakCatalog) -PresetId "recommended")
+    $job = Start-WinToolHomeJob -ScriptText (Get-WinToolHomeCheckScript -Id "tweaks") -Argument @(, $recommended) -WithWinTool
+    if (-not (Wait-WinToolTestJob -Job $job -Seconds 120)) { throw "The Home tweaks job did not finish." }
+    if (-not $job.Sync.Ok) { throw ("The Home tweaks job failed: " + [string]$job.Sync.Error) }
+}
+
+Invoke-WinToolCompatStep -Name "Helper send script runs in its own runspace" -Body {
+    # The helper jobs build their send script inside the job runspace. Run it
+    # against an in-memory pipe pair so it never touches this session.
+    $name = "WinTool.Compat." + [guid]::NewGuid().ToString("N")
+    $server = New-WinToolHelperServerPipe -Name $name
+    $client = New-WinToolHelperClientPipe -Name $name
+    try {
+        $connect = $server.WaitForConnectionAsync()
+        $client.Connect(5000)
+        $connect.GetAwaiter().GetResult()
+        $serverReader = [System.IO.StreamReader]::new($server)
+        $serverWriter = [System.IO.StreamWriter]::new($server)
+        $serverWriter.AutoFlush = $true
+        $peer = [pscustomobject]@{
+            Pipe = $client
+            Reader = [System.IO.StreamReader]::new($client)
+            Writer = [System.IO.StreamWriter]::new($client)
+            Gate = [System.Threading.SemaphoreSlim]::new(1, 1)
+        }
+        $sync = [hashtable]::Synchronized(@{ Done = $false; Ok = $false; Error = $null })
+        $runspace = New-WinToolHelperJobRunspace
+        $powershell = [powershell]::Create()
+        $powershell.Runspace = $runspace
+        [void]$powershell.AddScript('param($Send, $Sync, $Client) try { $r = & ([scriptblock]::Create([string]$Send)) $Client "ping" $null 20; $Sync.Ok = [bool]$r.Ok; $Sync.Error = [string]$r.Result } catch { $Sync.Error = $_.Exception.Message } finally { $Sync.Done = $true }')
+        [void]$powershell.AddArgument((Get-WinToolHelperIsolatedSendScript)).AddArgument($sync).AddArgument($peer)
+        $handle = $powershell.BeginInvoke()
+        $request = Read-WinToolHelperLine -Reader $serverReader
+        $null = Invoke-WinToolHelperHostCommand -Message $request -Writer $serverWriter
+        if (-not $handle.AsyncWaitHandle.WaitOne(20000)) { throw "The send script did not return." }
+        $powershell.Dispose()
+        $runspace.Dispose()
+        if (-not $sync.Ok -or $sync.Error -ne "pong") { throw ("The send script failed: " + [string]$sync.Error) }
+    }
+    finally {
+        $client.Dispose()
+        $server.Dispose()
+    }
+}
+
+if ($failures.Count -gt 0) {
+    foreach ($failure in $failures) { Write-Output ("FAILED: " + $failure) }
+    throw ("{0} compatibility check(s) failed on PowerShell {1}." -f $failures.Count, $edition)
+}
+Write-Output ("All compatibility checks passed on PowerShell " + $edition + ".")

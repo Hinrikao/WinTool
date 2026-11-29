@@ -1017,7 +1017,20 @@ function Start-WinToolHomeTweakFix {
     # Uses the Tweaks page's own apply path: same confirmation, same restore point.
     param([switch]$NoConfirm)
     $hs = $script:WinToolState.Home
-    if (-not $script:WinToolState.TweakStateRead) { Update-WinToolTweakState }
+    if (-not $script:WinToolState.TweakStateRead) {
+        if (@($script:WinToolState.TweakRows).Count -gt 0 -and (Test-WinToolWindows) -and $null -eq $script:WinToolTweakProbeOverride -and -not $script:WinToolHomeNoJobs) {
+            # Reading 60+ tweaks (services, tasks, Appx) on the UI thread froze
+            # the window. Read in the background, then continue from there.
+            $script:WinToolState.HomeTweakFixPending = @{ NoConfirm = [bool]$NoConfirm }
+            Start-WinToolTweakStateRead
+            $hs.Phase = "fixing"
+            $hs.Pending["tweaks"] = $true
+            Set-WinToolHomeRow -Row $hs.Rows["tweaks"] -Status "busy" -Text ("Applying" + (Get-WinToolHomeEllipsis)) -Action "off"
+            Sync-WinToolHomeHeader
+            return $true
+        }
+        Update-WinToolTweakState
+    }
     $ids = @(Get-WinToolPresetTweak -Catalog (Get-WinToolTweakCatalog) -PresetId "recommended" | ForEach-Object { [string]$_.id })
     $script:WinToolState.TweakRequestStarted = $false
     Request-WinToolTweakOn -Id $ids -Label "the Recommended preset" -NoConfirm:$NoConfirm

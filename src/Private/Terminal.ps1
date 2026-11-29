@@ -1527,21 +1527,6 @@ function Test-WinToolPreviewTextCovered {
     return $true
 }
 
-function Sync-WinToolPreviewGlyphCache {
-    # Fill the outline cache for the visible theme samples and the live
-    # preview alphabet so a later click does not call GetGlyphOutline.
-    $builder = New-Object System.Text.StringBuilder
-    foreach ($row in @($script:WinToolTerminalRows)) {
-        if ($null -eq $row) { continue }
-        foreach ($segment in @($row.Preview)) {
-            if ($null -ne $segment) { [void]$builder.Append([string]$segment.Text) }
-        }
-    }
-    [void]$builder.Append(" PowerShell 7 Ubuntu on WSL zsh fish git status On branch main Changes not staged for commit: modified: src/app.ts const same = (a, b) => a === b || a >= b; cd wintool z wintool ls assets build data src wintool.ps1 head -1 ")
-    if ($builder.Length -eq 0) { return }
-    $null = Split-WinToolCoveredText -Text $builder.ToString()
-}
-
 function Resolve-WinToolInstalledFontFace {
     param(
         [Parameter(Mandatory = $true)][string]$Face,

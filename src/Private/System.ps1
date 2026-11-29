@@ -74,28 +74,6 @@ function Resolve-WinToolDnsProvider {
     return $null
 }
 
-function Get-WinToolDnsAdapter {
-    if (-not (Test-WinToolWindows)) {
-        return @()
-    }
-    $list = New-Object System.Collections.Generic.List[object]
-    foreach ($adapter in @(Get-NetAdapter -ErrorAction SilentlyContinue | Where-Object { [string]$_.Status -eq "Up" } | Sort-Object -Property Name)) {
-        $servers = New-Object System.Collections.Generic.List[string]
-        foreach ($entry in @(Get-DnsClientServerAddress -InterfaceIndex $adapter.ifIndex -ErrorAction SilentlyContinue)) {
-            foreach ($address in @($entry.ServerAddresses)) {
-                $servers.Add([string]$address)
-            }
-        }
-        $list.Add([pscustomobject]@{
-            Index = [int]$adapter.ifIndex
-            Name = [string]$adapter.Name
-            Description = [string]$adapter.InterfaceDescription
-            Servers = $servers.ToArray()
-        })
-    }
-    return $list.ToArray()
-}
-
 function Format-WinToolDnsSummary {
     param(
         [Parameter(Mandatory = $true)]$Adapter,
