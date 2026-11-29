@@ -147,6 +147,8 @@ jobs:
         run: |
           & ./build/Sync-WinToolLocales.ps1 -EnsureModelOnly
           & ./build/Sync-WinToolLocales.ps1
+          # wintool.ps1 embeds the locales; keep it in step with them.
+          & ./build/Build-WinTool.ps1
 
       - name: Commit generated locales when they change
         if: steps.i18n-check.outputs.needed == 'true'
@@ -154,7 +156,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add data/i18n/generated
+          git add data/i18n/generated wintool.ps1
           if git diff --cached --quiet; then
             echo "Locales are already up to date."
             exit 0

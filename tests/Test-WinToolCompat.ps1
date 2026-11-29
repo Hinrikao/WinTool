@@ -238,6 +238,35 @@ Invoke-WinToolCompatStep -Name "Helper send script runs in its own runspace" -Bo
     }
 }
 
+Invoke-WinToolCompatStep -Name "Tweak changes run in a background job" -Body {
+    $key = "HKCU:\Software\WinToolCompatTest"
+    $tweak = [pscustomobject]@{
+        id = "compat-test"; name = "Compatibility test"; refresh = "none"
+        apply = [pscustomobject]@{ type = "registry"; entries = @([pscustomobject]@{ path = $key; name = "Value"; value = 1; kind = "DWord" }) }
+        undo = [pscustomobject]@{ type = "registry"; entries = @([pscustomobject]@{ path = $key; name = "Value"; value = 0; kind = "DWord" }) }
+    }
+    try {
+        foreach ($direction in @("Apply", "Undo")) {
+            $work = @(@{ Tweak = $tweak; Direction = $direction; Helper = $false })
+            $job = Start-WinToolScriptJob -ScriptText (Get-WinToolTweakApplyScript) -Argument @($work, (Get-WinToolHelperIsolatedSendScript), $null)
+            $sync = $job.Sync
+            if (-not (Wait-WinToolTestJob -Job $job -Seconds 60)) { throw "The tweak job did not finish." }
+            $result = @($sync.Results)[0]
+            if (-not $sync.Ok -or $null -eq $result -or -not [bool]$result.Ok) { throw ("The tweak job failed: " + [string]$sync.Error + " " + [string]$result.Error) }
+            $expected = "on"
+            if ($direction -eq "Undo") { $expected = "off" }
+            if ([string]$result.State -ne $expected) { throw ("After {0} the tweak read {1}, not {2}." -f $direction, $result.State, $expected) }
+            $logged = 0
+            $entry = $null
+            while ($sync.Log.TryDequeue([ref]$entry)) { $logged++ }
+            if ($logged -eq 0) { throw "The tweak job sent no log lines back." }
+        }
+    }
+    finally {
+        Remove-Item -LiteralPath $key -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 if ($failures.Count -gt 0) {
     foreach ($failure in $failures) { Write-Output ("FAILED: " + $failure) }
     throw ("{0} compatibility check(s) failed on PowerShell {1}." -f $failures.Count, $edition)
