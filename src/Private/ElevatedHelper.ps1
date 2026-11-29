@@ -135,16 +135,7 @@ function New-WinToolHelperPipeSecurity {
         return $null
     }
     $security = New-Object System.IO.Pipes.PipeSecurity
-    $sddl = Get-WinToolSameUserSddl
-    if (-not [string]::IsNullOrWhiteSpace($sddl)) {
-        try {
-            $security.SetSecurityDescriptorSddlForm($sddl)
-            return $security
-        }
-        catch {
-            $null = $_.Exception.Message
-        }
-    }
+    # The UI creates the pipe at its own integrity level. Only this user gets access.
     $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User
     $rule = New-Object System.IO.Pipes.PipeAccessRule($sid, [System.IO.Pipes.PipeAccessRights]::FullControl, [System.Security.AccessControl.AccessControlType]::Allow)
     $security.AddAccessRule($rule)
@@ -179,11 +170,10 @@ function New-WinToolHelperClientPipe {
     param(
         [Parameter(Mandatory = $true)][string]$Name
     )
-    return New-Object System.IO.Pipes.NamedPipeClientStream(
-        ".",
-        $Name,
-        [System.IO.Pipes.PipeDirection]::InOut,
-        [System.IO.Pipes.PipeOptions]::Asynchronous
+    return [System.IO.Pipes.NamedPipeClientStream]::new(
+        ".", $Name, [System.IO.Pipes.PipeDirection]::InOut,
+        [System.IO.Pipes.PipeOptions]::Asynchronous,
+        [System.Security.Principal.TokenImpersonationLevel]::Anonymous
     )
 }
 
@@ -405,14 +395,13 @@ function Wait-WinToolHelperTask {
 
 function Connect-WinToolHelperClient {
     param(
-        [Parameter(Mandatory = $true)][string]$PipeName,
+        [Parameter(Mandatory = $true)][System.IO.Pipes.NamedPipeServerStream]$Pipe,
         [int]$TimeoutSeconds = 30,
         $Process
     )
-    $pipe = New-WinToolHelperClientPipe -Name $PipeName
     $cancel = [System.Threading.CancellationTokenSource]::new()
     try {
-        $connect = $pipe.ConnectAsync($TimeoutSeconds * 1000, $cancel.Token)
+        $connect = $Pipe.WaitForConnectionAsync($cancel.Token)
         Wait-WinToolHelperTask -Task $connect -Deadline ([DateTime]::UtcNow.AddSeconds($TimeoutSeconds)) -Process $Process
         $null = $connect.GetAwaiter().GetResult()
         if ($null -ne $Process) { Assert-WinToolHelperPeer -Pipe $pipe -ProcessId $Process.Id }
@@ -420,7 +409,6 @@ function Connect-WinToolHelperClient {
         $writer = [System.IO.StreamWriter]::new($pipe, [Text.Encoding]::UTF8, 4096, $true)
         $writer.AutoFlush = $true
         $script:WinToolHelperClient = [pscustomobject]@{ Pipe = $pipe; Reader = $reader; Writer = $writer }
-        $script:WinToolHelperPipeName = $PipeName
     }
     catch {
         $cancel.Cancel()
@@ -551,8 +539,9 @@ function Request-WinToolElevatedHelper {
     $script:WinToolHelperPipeName = $pipeName
     try {
         $script:WinToolHelperStarting = $true
+        $server = New-WinToolHelperServerPipe -Name $pipeName
         $process = Start-WinToolHelperProcess -PipeName $pipeName
-        Connect-WinToolHelperClient -PipeName $pipeName -Process $process
+        Connect-WinToolHelperClient -Pipe $server -Process $process
         $ping = Send-WinToolHelperCommand -Operation "ping" -TimeoutSeconds 30
         if (-not [bool]$ping.Ok) {
             throw (Get-WinToolText "error.helperFailed")
@@ -561,6 +550,7 @@ function Request-WinToolElevatedHelper {
     }
     catch {
         $record = $_
+        if ($null -ne $server) { $server.Dispose() }
         Stop-WinToolElevatedHelper
         if ($script:WinToolShuttingDown) { return $false }
         $text = Get-WinToolElevationFailureText -ErrorRecord $record
@@ -1038,17 +1028,10 @@ function Invoke-WinToolElevatedHelperHost {
     if ((Get-WinToolCurrentConsoleMode) -eq "hide") {
         Hide-WinToolConsole
     }
-    $pipe = New-WinToolHelperServerPipe -Name $pipeName
+    if ($parentId -le 0 -or -not (Test-WinToolHelperParentAlive -ParentId $parentId)) { return }
+    $pipe = New-WinToolHelperClientPipe -Name $pipeName
     try {
-        $wait = $pipe.BeginWaitForConnection($null, $null)
-        $deadline = [DateTime]::UtcNow.AddSeconds(40)
-        while (-not $wait.IsCompleted) {
-            if ([DateTime]::UtcNow -ge $deadline -or -not (Test-WinToolHelperParentAlive -ParentId $parentId)) {
-                return
-            }
-            Start-Sleep -Milliseconds 200
-        }
-        $pipe.EndWaitForConnection($wait)
+        $pipe.Connect(5000)
         Assert-WinToolHelperPeer -Pipe $pipe -ProcessId $parentId
         $reader = New-Object System.IO.StreamReader($pipe, [System.Text.Encoding]::UTF8, $false, 4096, $true)
         $writer = New-Object System.IO.StreamWriter($pipe, [System.Text.Encoding]::UTF8, 4096, $true)
@@ -1089,12 +1072,13 @@ function Invoke-WinToolHelperRoundTrip {
     }
     $name = "WinTool.Hinrikao.Test." + [guid]::NewGuid().ToString("N")
     $server = New-WinToolHelperServerPipe -Name $name
+    $helper = New-WinToolHelperClientPipe -Name $name
     try {
-        $accept = $server.WaitForConnectionAsync()
-        Connect-WinToolHelperClient -PipeName $name -TimeoutSeconds $TimeoutSeconds
-        $null = $accept.GetAwaiter().GetResult()
-        $reader = [System.IO.StreamReader]::new($server)
-        $writer = [System.IO.StreamWriter]::new($server)
+        $connect = $helper.ConnectAsync($TimeoutSeconds * 1000)
+        Connect-WinToolHelperClient -Pipe $server -TimeoutSeconds $TimeoutSeconds
+        $null = $connect.GetAwaiter().GetResult()
+        $reader = [System.IO.StreamReader]::new($helper)
+        $writer = [System.IO.StreamWriter]::new($helper)
         try {
             $id = [guid]::NewGuid().ToString("N")
             Write-WinToolHelperLine -Writer $script:WinToolHelperClient.Writer -Value @{ id = $id; op = "ping" }
@@ -1105,5 +1089,5 @@ function Invoke-WinToolHelperRoundTrip {
         }
         finally { $writer.Dispose(); $reader.Dispose() }
     }
-    finally { Close-WinToolHelperClient; $server.Dispose() }
+    finally { Close-WinToolHelperClient; $server.Dispose(); $helper.Dispose() }
 }

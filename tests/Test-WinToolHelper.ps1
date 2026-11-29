@@ -34,9 +34,10 @@ try {
     $exited = Start-Process -FilePath $env:ComSpec -ArgumentList "/d /c exit 1" -PassThru -Wait
     $time = [Diagnostics.Stopwatch]::StartNew()
     $failed = $false
-    try { Connect-WinToolHelperClient -PipeName ([guid]::NewGuid().ToString()) -Process $exited -TimeoutSeconds 10 }
+    $pipe = New-WinToolHelperServerPipe -Name ([guid]::NewGuid().ToString())
+    try { Connect-WinToolHelperClient -Pipe $pipe -Process $exited -TimeoutSeconds 10 }
     catch { $failed = $true }
-    finally { $exited.Dispose() }
+    finally { $exited.Dispose(); $pipe.Dispose() }
     if (-not $failed -or $time.Elapsed.TotalSeconds -ge 3) { throw "A dead helper blocked the client." }
 
     # Close the window while a live connection attempt is still waiting.
@@ -47,9 +48,10 @@ try {
     $timer.Start()
     $time.Restart()
     $failed = $false
-    try { Connect-WinToolHelperClient -PipeName ([guid]::NewGuid().ToString()) -TimeoutSeconds 10 }
+    $pipe = New-WinToolHelperServerPipe -Name ([guid]::NewGuid().ToString())
+    try { Connect-WinToolHelperClient -Pipe $pipe -TimeoutSeconds 10 }
     catch { $failed = $true }
-    finally { $timer.Stop() }
+    finally { $timer.Stop(); $pipe.Dispose() }
     if (-not $failed -or -not $script:WinToolShuttingDown -or $time.Elapsed.TotalSeconds -ge 3) {
         throw "Closing the window did not interrupt the helper connection."
     }
