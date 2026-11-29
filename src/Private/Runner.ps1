@@ -344,17 +344,12 @@ function Start-WinToolScriptJob {
         Ok = $false
         Error = $null
     })
-    if ($FunctionName.Count -gt 0) {
-        $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
-        foreach ($name in $FunctionName) {
-            $command = Get-Item -LiteralPath ("Function:" + $name) -ErrorAction Stop
-            $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($name, $command.Definition))
-        }
-        $runspace = [runspacefactory]::CreateRunspace($state)
+    $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
+    foreach ($name in $FunctionName) {
+        $command = Get-Item -LiteralPath ("Function:" + $name) -ErrorAction Stop
+        $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($name, $command.Definition))
     }
-    else {
-        $runspace = [runspacefactory]::CreateRunspace()
-    }
+    $runspace = [runspacefactory]::CreateRunspace($state)
     $runspace.ApartmentState = "STA"
     $runspace.Open()
     $powershell = [powershell]::Create()

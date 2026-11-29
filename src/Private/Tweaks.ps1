@@ -182,26 +182,7 @@ function Start-WinToolRestorePointJob {
     if (-not (Test-WinToolAdministrator)) {
         return (Start-WinToolHelperRestorePointJob -Description $Description)
     }
-    $sync = [hashtable]::Synchronized(@{
-        Done = $false
-        Ok = $false
-        Error = $null
-    })
-    $runspace = [runspacefactory]::CreateRunspace()
-    $runspace.ApartmentState = "STA"
-    $runspace.Open()
-    $powershell = [powershell]::Create()
-    $powershell.Runspace = $runspace
-    [void]$powershell.AddScript((Get-WinToolRestorePointScript))
-    [void]$powershell.AddArgument($sync)
-    [void]$powershell.AddArgument($Description)
-    [void]$powershell.BeginInvoke()
-    return [pscustomobject]@{
-        PowerShell = $powershell
-        Handle = $null
-        Sync = $sync
-        Runspace = $runspace
-    }
+    return (Start-WinToolScriptJob -ScriptText (Get-WinToolRestorePointScript) -Argument @($Description))
 }
 
 function Stop-WinToolThread {

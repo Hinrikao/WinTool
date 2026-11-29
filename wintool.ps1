@@ -15232,26 +15232,7 @@ function Start-WinToolRestorePointJob {
     if (-not (Test-WinToolAdministrator)) {
         return (Start-WinToolHelperRestorePointJob -Description $Description)
     }
-    $sync = [hashtable]::Synchronized(@{
-        Done = $false
-        Ok = $false
-        Error = $null
-    })
-    $runspace = [runspacefactory]::CreateRunspace()
-    $runspace.ApartmentState = "STA"
-    $runspace.Open()
-    $powershell = [powershell]::Create()
-    $powershell.Runspace = $runspace
-    [void]$powershell.AddScript((Get-WinToolRestorePointScript))
-    [void]$powershell.AddArgument($sync)
-    [void]$powershell.AddArgument($Description)
-    [void]$powershell.BeginInvoke()
-    return [pscustomobject]@{
-        PowerShell = $powershell
-        Handle = $null
-        Sync = $sync
-        Runspace = $runspace
-    }
+    return (Start-WinToolScriptJob -ScriptText (Get-WinToolRestorePointScript) -Argument @($Description))
 }
 
 function Stop-WinToolThread {
@@ -24083,17 +24064,12 @@ function Start-WinToolScriptJob {
         Ok = $false
         Error = $null
     })
-    if ($FunctionName.Count -gt 0) {
-        $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
-        foreach ($name in $FunctionName) {
-            $command = Get-Item -LiteralPath ("Function:" + $name) -ErrorAction Stop
-            $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($name, $command.Definition))
-        }
-        $runspace = [runspacefactory]::CreateRunspace($state)
+    $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
+    foreach ($name in $FunctionName) {
+        $command = Get-Item -LiteralPath ("Function:" + $name) -ErrorAction Stop
+        $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($name, $command.Definition))
     }
-    else {
-        $runspace = [runspacefactory]::CreateRunspace()
-    }
+    $runspace = [runspacefactory]::CreateRunspace($state)
     $runspace.ApartmentState = "STA"
     $runspace.Open()
     $powershell = [powershell]::Create()
@@ -27439,7 +27415,7 @@ function Start-WinToolHomeJob {
             Paused = $false
             Queue = (New-Object System.Collections.Concurrent.ConcurrentQueue[object])
         })
-    $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+    $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
     if ($WithWinTool) {
         $copyStamp = Get-Date
         # Only the functions the Home tweaks probe calls. A *Tweak* wildcard also

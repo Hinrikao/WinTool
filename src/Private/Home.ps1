@@ -817,7 +817,7 @@ function Start-WinToolHomeJob {
             Paused = $false
             Queue = (New-Object System.Collections.Concurrent.ConcurrentQueue[object])
         })
-    $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault()
+    $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
     if ($WithWinTool) {
         $copyStamp = Get-Date
         # Only the functions the Home tweaks probe calls. A *Tweak* wildcard also

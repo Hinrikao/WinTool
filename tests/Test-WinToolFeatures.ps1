@@ -425,19 +425,18 @@ try {
         $list = & $winget list --id $packageId --accept-source-agreements --disable-interactivity 2>&1 | Out-String
         $installedAlready = ($LASTEXITCODE -eq 0 -and $list -match [regex]::Escape($packageId))
         if (-not $installedAlready) {
-            $installOut = & $winget install --id $packageId -e --accept-package-agreements --accept-source-agreements --disable-interactivity --scope user 2>&1 | Out-String
-            if ($LASTEXITCODE -ne 0 -and $installOut -notmatch 'already installed') {
-                Add-WinToolFeatureResult -Name "Install via winget" -Status "not-testable" -Detail ("Could not install " + $packageId + ": " + $installOut.Trim().Split("`n")[-1])
-            }
-            else {
-                Add-WinToolFeatureResult -Name "Install via winget" -Status "pass" -Detail $packageId
-                $uninstallOut = & $winget uninstall --id $packageId --accept-source-agreements --disable-interactivity 2>&1 | Out-String
-                if ($LASTEXITCODE -eq 0 -or $uninstallOut -match 'No installed package found') {
-                    Add-WinToolFeatureResult -Name "Uninstall via winget" -Status "pass" -Detail $packageId
+            $sampleApp = [pscustomobject]@{ Name = "jq"; WingetId = $packageId; Scope = "user" }
+            foreach ($verb in @("install", "uninstall")) {
+                $plan = @(Get-WinToolAppPlan -App $sampleApp -Action $verb)
+                Invoke-WinToolPlanAsync -Step $plan -DoneMessage "jq $verb finished."
+                if (-not (Wait-WinToolFeature -TimeoutMs 150000 -Until { -not $script:WinToolState.Busy })) {
+                    throw "The application timed out running winget $verb."
                 }
-                else {
-                    Add-WinToolFeatureResult -Name "Uninstall via winget" -Status "fail" -Detail $uninstallOut.Trim().Split("`n")[-1]
-                }
+                $list = & $winget list --id $packageId --exact --accept-source-agreements --disable-interactivity 2>&1 | Out-String
+                $installed = $LASTEXITCODE -eq 0 -and $list -match [regex]::Escape($packageId)
+                if ($installed -ne ($verb -eq "install")) { throw "Unexpected package state after winget $verb for $packageId." }
+                $caseName = if ($verb -eq "install") { "Install via winget" } else { "Uninstall via winget" }
+                Add-WinToolFeatureResult -Name $caseName -Status "pass" -Detail "$packageId through the application plan runner; verified with winget list."
             }
         }
         else {
@@ -979,6 +978,19 @@ try {
         if ($Target -match '^(https://|ms-settings:)' -and -not $Arguments) { return }
         $script:FeatureShellErrors.Add("Unexpected shell launch target '$Target' with arguments '$Arguments'.")
     }
+    # The jq case above ran the real package manager. The all-controls pass
+    # still builds each real command and starts a child process, without
+    # allowing unrelated installers to change the machine during timing.
+    $planCommand = (Get-Item Function:Get-WinToolPlanCommand).ScriptBlock
+    Set-Item Function:Get-WinToolPlanCommand -Value {
+        param($Step)
+        $command = & $planCommand -Step $Step
+        if ($Step.Type -ne "winget") { return $command }
+        if (-not $command.FilePath -or $command.ArgumentList[0] -notin @("install", "upgrade", "uninstall")) {
+            $script:FeatureShellErrors.Add("Invalid winget plan for $($Step.WingetId)")
+        }
+        return [pscustomobject]@{ FilePath = $env:ComSpec; ArgumentList = @("/d", "/c", "exit", "0") }
+    }
     $window.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [action]{})
     $script:WinToolDispatcherGaps.Clear()
     $script:WinToolTraceSlowUi = $true
@@ -1001,6 +1013,7 @@ try {
         $control = $entry.Control
         if ($null -eq $control) { continue }
         $eventName = [string]$entry.EventName
+        $gapIndex = $script:WinToolDispatcherGaps.Count
         $actionTime = [System.Diagnostics.Stopwatch]::StartNew()
         if ($eventName -eq "Click") {
             $clickEvent = [System.Windows.Controls.Primitives.ButtonBase]::ClickEvent
@@ -1037,6 +1050,10 @@ try {
         if ($actionTime.ElapsedMilliseconds -gt 150) {
             Write-Output ("UI action including pending layout: {0} ({1} ms)" -f $handlerName, $actionTime.ElapsedMilliseconds)
         }
+        for ($i = $gapIndex; $i -lt $script:WinToolDispatcherGaps.Count; $i++) {
+            $gap = $script:WinToolDispatcherGaps[$i]
+            if ($gap.Work -eq "(idle or unknown)") { $gap.Work = $handlerName + " / pending layout" }
+        }
         $clicked++
     }
     $over = @()
@@ -1058,6 +1075,7 @@ catch {
     Add-WinToolFeatureResult -Name "UI automation (every button)" -Status "fail" -Detail $_.Exception.Message
 }
 finally {
+    if ($null -ne $planCommand) { Set-Item Function:Get-WinToolPlanCommand -Value $planCommand }
     if ($null -ne $shellCommand) { Set-Item Function:Start-WinToolShellTarget -Value $shellCommand }
     $script:WinToolTraceSlowUi = $false
 }
