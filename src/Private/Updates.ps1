@@ -136,8 +136,7 @@ function Open-WinToolUri {
         return
     }
     try {
-        Initialize-WinToolProcessPipe
-        [WinToolProcessPipe]::OpenShellTarget($Uri, "", "", $script:WinToolState.ShellResults)
+        Start-WinToolShellTarget -Target $Uri
     }
     catch {
         Write-WinToolLog -Message (Get-WinToolText "msg.could-not-open-n-n" $Uri $_.Exception.Message) -Level "warn"

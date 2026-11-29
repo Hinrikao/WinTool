@@ -215,6 +215,8 @@ try {
     catch {
         $log.Add("Could not switch the console to UTF-8: " + $_.Exception.Message)
     }
+    if ($Candidates.Count -eq 0) { $Candidates = @(Get-WinToolWingetCandidate) }
+    $log.Add("Installed app detection candidates: " + ($Candidates -join "; "))
     $winget = $null
     foreach ($candidate in @($Candidates)) {
         try {

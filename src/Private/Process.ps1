@@ -72,6 +72,12 @@ public static class WinToolProcessPipe
     $null = Add-WinToolCSharpType -Name "WinToolProcessPipe" -ReferenceType @([object], [System.Diagnostics.Process], [System.Collections.Concurrent.ConcurrentQueue[string]]) -TypeDefinition $source
 }
 
+function Start-WinToolShellTarget {
+    param([string]$Target, [string]$Arguments, [string]$Label)
+    Initialize-WinToolProcessPipe
+    [WinToolProcessPipe]::OpenShellTarget($Target, $Arguments, $Label, $script:WinToolState.ShellResults)
+}
+
 function Start-WinToolAsyncProcess {
     param(
         [Parameter(Mandatory = $true)][string]$FilePath,

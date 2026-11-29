@@ -399,9 +399,9 @@ try {
     $search = Get-WinToolUi -Name "AppSearch"
     $search.Text = "Firefox"
     $null = Wait-WinToolFeature -TimeoutMs 3000 -Until { $true }
-    $visible = @($script:WinToolState.AppRows | Where-Object { $_.Card.Visibility -ne "Collapsed" })
-    if ($visible.Count -eq 0) {
-        Add-WinToolFeatureResult -Name "Install search" -Status "fail" -Detail "Search for Firefox hid every row."
+    $visible = @($script:WinToolState.AppRows | Where-Object { $_.Panel.Visibility -eq "Visible" })
+    if ($visible.Count -eq 0 -or $visible.Count -eq $script:WinToolState.AppRows.Count) {
+        Add-WinToolFeatureResult -Name "Install search" -Status "fail" -Detail "Search for Firefox did not narrow the list to matching apps."
     }
     else {
         Add-WinToolFeatureResult -Name "Install search" -Status "pass" -Detail ($visible.Count.ToString() + " visible rows")
@@ -957,7 +957,30 @@ try {
     }
     $window.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [action]{})
     Test-WinToolFeatureUiState "prime every view"
-    if ($null -ne $script:WinToolDispatcherGaps) { $script:WinToolDispatcherGaps.Clear() }
+    # Exercise the real OS handoff once. During the catalog-wide sweep verify
+    # the same requests without starting every installed IDE and browser at once.
+    $shellResults = $script:WinToolState.ShellResults
+    $script:WinToolState.ShellResults = [System.Collections.Concurrent.ConcurrentQueue[string[]]]::new()
+    try {
+        Start-WinToolShellTarget -Target $env:ComSpec -Arguments "/d /c exit 0" -Label "WinTool shell test"
+        $timer = [Diagnostics.Stopwatch]::StartNew()
+        while ($script:WinToolState.ShellResults.IsEmpty -and $timer.Elapsed.TotalSeconds -lt 10) { Start-Sleep -Milliseconds 10 }
+        $result = $null
+        if (-not $script:WinToolState.ShellResults.TryDequeue([ref]$result) -or $result[1]) {
+            throw "Windows did not accept the shell launch."
+        }
+    }
+    finally { $script:WinToolState.ShellResults = $shellResults }
+    $shellCommand = (Get-Item Function:Start-WinToolShellTarget).ScriptBlock
+    $script:FeatureShellErrors = [System.Collections.Generic.List[string]]::new()
+    Set-Item Function:Start-WinToolShellTarget -Value {
+        param([string]$Target, [string]$Arguments, [string]$Label)
+        if ($Target -eq "explorer.exe" -and $Arguments -like "shell:AppsFolder\?*" -and $Label) { return }
+        if ($Target -match '^(https://|ms-settings:)' -and -not $Arguments) { return }
+        $script:FeatureShellErrors.Add("Unexpected shell launch target '$Target' with arguments '$Arguments'.")
+    }
+    $window.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [action]{})
+    $script:WinToolDispatcherGaps.Clear()
     $script:WinToolTraceSlowUi = $true
     $clicked = 0
     $skipName = @(
@@ -1010,7 +1033,7 @@ try {
             continue
         }
         # Give input, layout and the dispatcher heartbeat a turn between simulated actions.
-        $window.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::Background, [action]{})
+        $window.Dispatcher.Invoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [action]{})
         if ($actionTime.ElapsedMilliseconds -gt 150) {
             Write-Output ("UI action including pending layout: {0} ({1} ms)" -f $handlerName, $actionTime.ElapsedMilliseconds)
         }
@@ -1021,6 +1044,7 @@ try {
         $over = @($script:WinToolDispatcherGaps | Where-Object { $null -ne $_ -and [int]$_.GapMs -gt 200 })
     }
     foreach ($gap in $over) { Write-Output ("Dispatcher gap: {0} ms at {1} ms ({2})" -f $gap.GapMs, $gap.AtMs, $gap.Work) }
+    if ($script:FeatureShellErrors.Count) { throw ($script:FeatureShellErrors -join ", ") }
     Test-WinToolFeatureUiState "click every button"
     if ($over.Count -gt 0) {
         $worst = $over | Sort-Object { [int]$_.GapMs } -Descending | Select-Object -First 1
@@ -1033,8 +1057,10 @@ try {
 catch {
     Add-WinToolFeatureResult -Name "UI automation (every button)" -Status "fail" -Detail $_.Exception.Message
 }
-
-$script:WinToolTraceSlowUi = $false
+finally {
+    if ($null -ne $shellCommand) { Set-Item Function:Start-WinToolShellTarget -Value $shellCommand }
+    $script:WinToolTraceSlowUi = $false
+}
 
 # --- Unwired buttons ---
 try {

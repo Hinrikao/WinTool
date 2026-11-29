@@ -11492,7 +11492,7 @@ function Add-WinToolLogLine {
     $path = Get-WinToolLogPath
     if (-not [string]::IsNullOrWhiteSpace($path)) {
         try {
-            Add-Content -LiteralPath $path -Value $Line -Encoding UTF8
+            [IO.File]::AppendAllText($path, $Line + [Environment]::NewLine)
         }
         catch {
             $null = $_.Exception.Message
@@ -11572,7 +11572,7 @@ function Write-WinToolDiagnosticLine {
             }
             $Path = Join-Path $directory "wintool.log"
         }
-        Add-Content -LiteralPath $Path -Value ((Get-Date -Format "yyyy-MM-dd ") + $Line) -Encoding UTF8
+        [IO.File]::AppendAllText($Path, (Get-Date -Format "yyyy-MM-dd ") + $Line + [Environment]::NewLine)
     }
     catch {
         $null = $_.Exception.Message
@@ -14456,6 +14456,8 @@ try {
     catch {
         $log.Add("Could not switch the console to UTF-8: " + $_.Exception.Message)
     }
+    if ($Candidates.Count -eq 0) { $Candidates = @(Get-WinToolWingetCandidate) }
+    $log.Add("Installed app detection candidates: " + ($Candidates -join "; "))
     $winget = $null
     foreach ($candidate in @($Candidates)) {
         try {
@@ -14994,6 +14996,12 @@ public static class WinToolProcessPipe
 }
 "@
     $null = Add-WinToolCSharpType -Name "WinToolProcessPipe" -ReferenceType @([object], [System.Diagnostics.Process], [System.Collections.Concurrent.ConcurrentQueue[string]]) -TypeDefinition $source
+}
+
+function Start-WinToolShellTarget {
+    param([string]$Target, [string]$Arguments, [string]$Label)
+    Initialize-WinToolProcessPipe
+    [WinToolProcessPipe]::OpenShellTarget($Target, $Arguments, $Label, $script:WinToolState.ShellResults)
 }
 
 function Start-WinToolAsyncProcess {
@@ -21452,8 +21460,7 @@ function Open-WinToolUri {
         return
     }
     try {
-        Initialize-WinToolProcessPipe
-        [WinToolProcessPipe]::OpenShellTarget($Uri, "", "", $script:WinToolState.ShellResults)
+        Start-WinToolShellTarget -Target $Uri
     }
     catch {
         Write-WinToolLog -Message (Get-WinToolText "msg.could-not-open-n-n" $Uri $_.Exception.Message) -Level "warn"
@@ -28648,14 +28655,13 @@ function New-WinToolAppRow {
         $button.Margin = [System.Windows.Thickness]::new(0)
         $button.HorizontalAlignment = "Stretch"
         [void]$primarySlot.Children.Add($button)
-        Add-WinToolBusyControl -Control $button
     }
     $uninstallButton.Margin = [System.Windows.Thickness]::new(6, 0, 0, 0)
     $uninstallButton.HorizontalAlignment = "Stretch"
     [System.Windows.Controls.Grid]::SetColumn($uninstallButton, 1)
     [void]$buttons.Children.Add($primarySlot)
     [void]$buttons.Children.Add($uninstallButton)
-    Add-WinToolBusyControl -Control $uninstallButton
+    Add-WinToolBusyControl -Control $buttons
     [System.Windows.Controls.Grid]::SetRow($buttons, 2)
     [void]$layout.Children.Add($buttons)
     $panel.Child = $layout
@@ -28900,8 +28906,7 @@ function Open-WinToolApp {
         return
     }
     try {
-        Initialize-WinToolProcessPipe
-        [WinToolProcessPipe]::OpenShellTarget("explorer.exe", ("shell:AppsFolder\" + $launchId), [string]$Row.Name, $script:WinToolState.ShellResults)
+        Start-WinToolShellTarget -Target "explorer.exe" -Arguments ("shell:AppsFolder\" + $launchId) -Label $Row.Name
     }
     catch {
         Write-WinToolLog -Message ((Get-WinToolText "msg.could-not-open-n-n") -f [string]$Row.Name, $_.Exception.Message) -Level "warn"
@@ -28914,20 +28919,14 @@ function Start-WinToolAppDetection {
     if ($null -ne $script:WinToolState.DetectJob) {
         return
     }
-    $candidates = @(Get-WinToolWingetCandidate)
-    if ($candidates.Count -eq 0) {
-        Set-WinToolAppStatus -Text "winget not found, so installed apps cannot be checked."
-        Clear-WinToolAppCardAction
-        Write-WinToolLog -Message (Get-WinToolText "msg.installed-apps-winget-exe-was-not-found-on-this-pc") -Level "warn" -Diagnostic
-        return
-    }
+    $candidates = @()
     Set-WinToolAppStatus -Text "Checking installed apps..."
-    Write-WinToolLog -Message ("Installed apps: checking with winget. Candidates: " + ($candidates -join "; ")) -Level "info" -Diagnostic
     $exportPath = Join-Path ([System.IO.Path]::GetTempPath()) ("WinTool-installed-" + [guid]::NewGuid().ToString("N") + ".json")
     # The worker receives plain catalog data, never WPF controls.
     $catalog = @($script:WinToolState.AppRows | Select-Object WingetId, Name, DetectNames)
     $terminalIds = @(Get-WinToolTerminalWingetId)
     $functions = @(
+        "Get-WinToolWingetCandidate", "Test-WinToolWindows", "Sync-WinToolProcessPath",
         "Import-WinToolAppxModule", "ConvertFrom-WinToolWingetExport", "Get-WinToolNote",
         "Get-WinToolDetectedAppState", "Resolve-WinToolAppState", "Find-WinToolWingetIdInText",
         "Get-WinToolTruncatedIdPrefix", "Find-WinToolAppByName", "ConvertTo-WinToolAppNameKey",
@@ -37305,7 +37304,8 @@ function Update-WinToolLogPump {
     $run = $script:WinToolState.Run
     if ($null -ne $run -and $null -ne $run.Queue) {
         $line = $null
-        while ($run.Queue.TryDequeue([ref]$line)) {
+        $slice = [Diagnostics.Stopwatch]::StartNew()
+        while ($slice.ElapsedMilliseconds -lt 12 -and $run.Queue.TryDequeue([ref]$line)) {
             if (-not [string]::IsNullOrWhiteSpace($line)) {
                 # sfc.exe writes UTF-16, which arrives with NUL characters.
                 $clean = $line.Replace([string][char]0, "").Trim()
@@ -37315,7 +37315,7 @@ function Update-WinToolLogPump {
                 Add-WinToolLogLine -Line ("           " + $clean)
             }
         }
-        if ($null -ne $run.Process -and $run.Process.HasExited -and -not $run.ExitHandled) {
+        if ($null -ne $run.Process -and $run.Process.HasExited -and $run.Queue.IsEmpty -and -not $run.ExitHandled) {
             $run.ExitHandled = $true
             Complete-WinToolPlanStep
         }

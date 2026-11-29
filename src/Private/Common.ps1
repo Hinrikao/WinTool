@@ -127,7 +127,7 @@ function Add-WinToolLogLine {
     $path = Get-WinToolLogPath
     if (-not [string]::IsNullOrWhiteSpace($path)) {
         try {
-            Add-Content -LiteralPath $path -Value $Line -Encoding UTF8
+            [IO.File]::AppendAllText($path, $Line + [Environment]::NewLine)
         }
         catch {
             $null = $_.Exception.Message
@@ -207,7 +207,7 @@ function Write-WinToolDiagnosticLine {
             }
             $Path = Join-Path $directory "wintool.log"
         }
-        Add-Content -LiteralPath $Path -Value ((Get-Date -Format "yyyy-MM-dd ") + $Line) -Encoding UTF8
+        [IO.File]::AppendAllText($Path, (Get-Date -Format "yyyy-MM-dd ") + $Line + [Environment]::NewLine)
     }
     catch {
         $null = $_.Exception.Message

@@ -1009,7 +1009,8 @@ function Update-WinToolLogPump {
     $run = $script:WinToolState.Run
     if ($null -ne $run -and $null -ne $run.Queue) {
         $line = $null
-        while ($run.Queue.TryDequeue([ref]$line)) {
+        $slice = [Diagnostics.Stopwatch]::StartNew()
+        while ($slice.ElapsedMilliseconds -lt 12 -and $run.Queue.TryDequeue([ref]$line)) {
             if (-not [string]::IsNullOrWhiteSpace($line)) {
                 # sfc.exe writes UTF-16, which arrives with NUL characters.
                 $clean = $line.Replace([string][char]0, "").Trim()
@@ -1019,7 +1020,7 @@ function Update-WinToolLogPump {
                 Add-WinToolLogLine -Line ("           " + $clean)
             }
         }
-        if ($null -ne $run.Process -and $run.Process.HasExited -and -not $run.ExitHandled) {
+        if ($null -ne $run.Process -and $run.Process.HasExited -and $run.Queue.IsEmpty -and -not $run.ExitHandled) {
             $run.ExitHandled = $true
             Complete-WinToolPlanStep
         }
