@@ -334,57 +334,71 @@ function Invoke-WinToolPlan {
 }
 
 $script:WinToolCommandNameCache = @{}
+$script:WinToolClosureCache = @{}
 
-function Get-WinToolScriptCommandName {
-    # The command names a script calls, minus the functions it defines itself.
-    param([AllowEmptyString()][string]$ScriptText)
-    if ([string]::IsNullOrEmpty($ScriptText)) { return @() }
-    if ($script:WinToolCommandNameCache.ContainsKey($ScriptText)) {
-        return @($script:WinToolCommandNameCache[$ScriptText])
-    }
-    $tokens = $null
-    $errors = $null
-    $ast = [System.Management.Automation.Language.Parser]::ParseInput($ScriptText, [ref]$tokens, [ref]$errors)
+function Get-WinToolAstCommandName {
+    # The command names an AST calls, minus the functions it defines itself.
+    param([Parameter(Mandatory = $true)]$Ast)
     $defined = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($definition in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
+    foreach ($definition in $Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) {
         [void]$defined.Add([string]$definition.Name)
     }
     $names = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
-    foreach ($command in $ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)) {
+    foreach ($command in $Ast.FindAll({ param($node) $node -is [System.Management.Automation.Language.CommandAst] }, $true)) {
         $name = $command.GetCommandName()
         if (-not [string]::IsNullOrWhiteSpace($name) -and -not $defined.Contains($name)) {
             [void]$names.Add($name)
         }
     }
-    $result = @($names)
-    $script:WinToolCommandNameCache[$ScriptText] = $result
-    return $result
+    return @($names)
+}
+
+function Get-WinToolScriptCommandName {
+    param([AllowEmptyString()][string]$ScriptText)
+    if ([string]::IsNullOrEmpty($ScriptText)) { return @() }
+    if (-not $script:WinToolCommandNameCache.ContainsKey($ScriptText)) {
+        $tokens = $null
+        $errors = $null
+        $ast = [System.Management.Automation.Language.Parser]::ParseInput($ScriptText, [ref]$tokens, [ref]$errors)
+        $script:WinToolCommandNameCache[$ScriptText] = @(Get-WinToolAstCommandName -Ast $ast)
+    }
+    return @($script:WinToolCommandNameCache[$ScriptText])
 }
 
 function Get-WinToolFunctionClosure {
-    # Every WinTool function the given scripts or functions reach, so a job
+    # Every WinTool function the given script or functions reach, so a job
     # runspace never meets a WinTool command that is not defined there.
     param(
         [AllowEmptyString()][string]$ScriptText,
         [string[]]$FunctionName = @()
     )
+    $key = ([string]$ScriptText) + [char]0 + (@($FunctionName) -join ",")
+    if ($script:WinToolClosureCache.ContainsKey($key)) {
+        return @($script:WinToolClosureCache[$key])
+    }
     $found = New-Object 'System.Collections.Generic.List[string]'
     $seen = New-Object 'System.Collections.Generic.HashSet[string]' ([System.StringComparer]::OrdinalIgnoreCase)
     $queue = New-Object 'System.Collections.Generic.Queue[string]'
-    foreach ($name in @(@($FunctionName) + @(Get-WinToolScriptCommandName -ScriptText $ScriptText))) {
+    # A name match, not a parse: walking ASTs costs ~5 ms per function on the
+    # UI thread. A WinTool name in a comment only copies one extra function.
+    $pattern = [regex]'[A-Za-z]+-WinTool[A-Za-z0-9]+'
+    foreach ($name in @($FunctionName)) {
         if (-not [string]::IsNullOrWhiteSpace($name)) { $queue.Enqueue([string]$name) }
     }
+    foreach ($match in $pattern.Matches([string]$ScriptText)) { $queue.Enqueue($match.Value) }
     while ($queue.Count -gt 0) {
         $name = $queue.Dequeue()
-        if ($name -notmatch '-WinTool' -or -not $seen.Add($name)) { continue }
-        $item = Get-Item -LiteralPath ("Function:" + $name) -ErrorAction SilentlyContinue
-        if ($null -eq $item) { continue }
-        $found.Add([string]$item.Name)
-        foreach ($next in @(Get-WinToolScriptCommandName -ScriptText ([string]$item.Definition))) {
-            if (-not $seen.Contains($next)) { $queue.Enqueue($next) }
+        if (-not $seen.Add($name)) { continue }
+        $command = $ExecutionContext.InvokeCommand.GetCommand($name, [System.Management.Automation.CommandTypes]::Function)
+        if ($null -eq $command) { continue }
+        $found.Add([string]$command.Name)
+        foreach ($match in $pattern.Matches([string]$command.Definition)) {
+            if (-not $seen.Contains($match.Value)) { $queue.Enqueue($match.Value) }
         }
     }
-    return @($found.ToArray())
+    $result = @($found.ToArray())
+    $script:WinToolClosureCache[$key] = $result
+    return $result
 }
 
 function New-WinToolJobSessionState {
@@ -397,8 +411,8 @@ function New-WinToolJobSessionState {
     $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
     $names = @(Get-WinToolFunctionClosure -ScriptText $ScriptText -FunctionName $FunctionName)
     foreach ($name in $names) {
-        $item = Get-Item -LiteralPath ("Function:" + $name) -ErrorAction Stop
-        $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($name, [string]$item.Definition))
+        $command = $ExecutionContext.InvokeCommand.GetCommand($name, [System.Management.Automation.CommandTypes]::Function)
+        $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new($name, [string]$command.Definition))
     }
     if ($names -contains "Get-WinToolText") {
         # The job reads the loaded text tables; it must not load locales again.

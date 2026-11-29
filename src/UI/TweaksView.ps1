@@ -654,6 +654,147 @@ function Complete-WinToolTweakQueue {
     if ($items.Count -eq 0) {
         return
     }
+    # Services, scheduled tasks and Store apps can take minutes. They run in a
+    # background runspace so the window keeps answering. Tests that swap in
+    # their own runner or probe keep the direct path.
+    if ($null -eq $script:WinToolTweakRunnerOverride -and $null -eq $script:WinToolTweakProbeOverride -and (Test-WinToolWindows) -and $null -ne $script:WinToolWindow) {
+        Start-WinToolTweakApplyJob -Item $items
+        return
+    }
+    Complete-WinToolTweakQueueNow -Item $items
+}
+
+function Get-WinToolTweakApplyScript {
+    return @'
+param($Sync, $Work, $Send, $Client)
+$ErrorActionPreference = "Stop"
+$log = [System.Collections.Concurrent.ConcurrentQueue[object]]::new()
+$Sync.Log = $log
+$script:WinToolHelperLogCallback = { param($Text, $Level) $log.Enqueue(@([string]$Text, [string]$Level)) }
+$results = [System.Collections.Generic.List[object]]::new()
+try {
+    $probe = Get-WinToolTweakProbe
+    foreach ($item in @($Work)) {
+        try {
+            if ([bool]$item.Helper) {
+                $reply = & ([scriptblock]::Create([string]$Send)) $Client "invoke-tweak" @{ tweakId = [string]$item.Tweak.id; direction = [string]$item.Direction } 900
+                foreach ($entry in @($reply.Logs)) {
+                    if ($null -ne $entry) { $log.Enqueue(@([string]$entry.Message, [string]$entry.Level)) }
+                }
+                if (-not [bool]$reply.Ok) { throw ([string]$reply.Message) }
+            }
+            else {
+                Invoke-WinToolTweakChange -Tweak $item.Tweak -Direction ([string]$item.Direction) -RestartExplorer $false
+            }
+            $state = "unknown"
+            try { $state = [string](Get-WinToolTweakState -Tweak $item.Tweak -Probe $probe) } catch { $state = "unknown" }
+            $results.Add(@{ Ok = $true; State = $state; Error = "" })
+        }
+        catch {
+            $results.Add(@{ Ok = $false; State = "unknown"; Error = $_.Exception.Message })
+        }
+    }
+    $Sync.Ok = $true
+}
+catch {
+    $Sync.Error = $_.Exception.Message
+}
+finally {
+    $Sync.Results = $results.ToArray()
+    $script:WinToolHelperLogCallback = $null
+    $Sync.Done = $true
+}
+'@
+}
+
+function Start-WinToolTweakApplyJob {
+    param([object[]]$Item)
+    $admin = Test-WinToolAdministrator
+    $work = New-Object System.Collections.Generic.List[object]
+    foreach ($entry in @($Item)) {
+        $work.Add(@{
+                Tweak     = $entry.Row.Tweak
+                Direction = [string]$entry.Direction
+                Helper    = ((-not $admin) -and (Test-WinToolTweakNeedsAdmin -Tweak $entry.Row.Tweak))
+            })
+    }
+    # A non-empty queue keeps other switches from starting a second run.
+    $script:WinToolState.TweakQueue = @($Item)
+    Sync-WinToolBusyState -Busy $true
+    Sync-WinToolProgress -Value 0 -Text (Get-WinToolText "msg.applying-the-tweak-changes") -Indeterminate $true
+    $job = Start-WinToolScriptJob -ScriptText (Get-WinToolTweakApplyScript) -Argument @($work.ToArray(), (Get-WinToolHelperIsolatedSendScript), $script:WinToolHelperClient)
+    $job | Add-Member -NotePropertyName Item -NotePropertyValue @($Item)
+    $script:WinToolState.TweakApplyJob = $job
+}
+
+function Sync-WinToolTweakApplyLog {
+    $job = $script:WinToolState.TweakApplyJob
+    if ($null -eq $job -or $null -eq $job.Sync.Log) { return }
+    $entry = $null
+    $count = 0
+    while ($count -lt 50 -and $job.Sync.Log.TryDequeue([ref]$entry)) {
+        $count++
+        $level = [string]$entry[1]
+        if ($level -notin @("info", "ok", "warn", "error")) { $level = "info" }
+        Write-WinToolLog -Message ([string]$entry[0]) -Level $level
+    }
+}
+
+function Complete-WinToolTweakApplyJob {
+    $job = $script:WinToolState.TweakApplyJob
+    if ($null -eq $job) { return }
+    Sync-WinToolTweakApplyLog
+    if ($null -ne $job.Sync.Log -and -not $job.Sync.Log.IsEmpty) { return }
+    $script:WinToolState.TweakApplyJob = $null
+    $items = @($job.Item)
+    $results = @($job.Sync.Results)
+    $failure = [string]$job.Sync.Error
+    Stop-WinToolThread -Job $job
+    $script:WinToolState.TweakQueue = $null
+    $needsExplorer = $false
+    for ($index = 0; $index -lt $items.Count; $index++) {
+        $entry = $items[$index]
+        $row = $entry.Row
+        $name = [string](Get-WinToolNote -Object $row.Tweak -Name "name" -Default "Tweak")
+        $result = $null
+        if ($index -lt $results.Count) { $result = $results[$index] }
+        if ($null -ne $result -and [bool]$result.Ok) {
+            $state = [string]$result.State
+            if ($state -eq "on" -or $state -eq "off") {
+                Set-WinToolTweakToggleState -Row $row -State $state
+            }
+            else {
+                $row.State = "unknown"
+                $row.Checkbox.IsChecked = ([string]$entry.Direction -eq "Apply")
+            }
+            if ([string](Get-WinToolNote -Object $row.Tweak -Name "refresh" -Default "none") -eq "explorer") {
+                $needsExplorer = $true
+            }
+            $verb = "Turned on"
+            if ([string]$entry.Direction -eq "Undo") { $verb = "Turned off" }
+            Write-WinToolLog -Message ("{0}: {1}." -f $verb, $name) -Level "ok"
+        }
+        else {
+            $reason = $failure
+            if ($null -ne $result) { $reason = [string]$result.Error }
+            $row.Checkbox.IsChecked = [bool]$entry.Previous
+            Write-WinToolLog -Message ((Get-WinToolText "msg.could-not-change-n-so-the-switch-went-back-n") -f $name, $reason) -Level "error"
+        }
+        $row.Checkbox.IsEnabled = $true
+        Sync-WinToolTweakToggleTip -Row $row
+    }
+    if ($needsExplorer -and ((Get-WinToolUi -Name "TweakRestartExplorer").IsChecked -eq $true)) {
+        Restart-WinToolExplorer
+    }
+    Sync-WinToolBusyState -Busy $false
+    Sync-WinToolProgress -Value 100 -Text (Get-WinToolText "status.ready") -Indeterminate $false
+    Update-WinToolTweakCount
+    Sync-WinToolHomeTweakRow
+}
+
+function Complete-WinToolTweakQueueNow {
+    param([object[]]$Item)
+    $items = @($Item)
     $needsExplorer = $false
     try {
         # Tests can swap in their own runner and probe.

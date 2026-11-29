@@ -37,7 +37,9 @@ $failures = New-Object System.Collections.Generic.List[string]
 $notFound = '(?i)not recognized|n.o . reconhecido|CommandNotFound|ObjectNotFound'
 
 # Programs a job may call that a CI runner does not have.
-$script:WinToolExternalCommand = @("winget", "winget.exe", "wsl", "wsl.exe", "oh-my-posh", "starship", "zoxide", "Delete-DeliveryOptimizationCache")
+$script:WinToolExternalCommand = @("winget", "winget.exe", "wsl", "wsl.exe", "oh-my-posh", "starship", "zoxide", "Delete-DeliveryOptimizationCache",
+    # Installed by the script itself (Install-Module Microsoft.WinGet.Client).
+    "Repair-WinGetPackageManager")
 
 function Get-WinToolJobScriptSet {
     # Every script WinTool runs in a background runspace or the helper.

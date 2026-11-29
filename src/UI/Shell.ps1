@@ -944,7 +944,7 @@ function Stop-WinToolRun {
         }
         return
     }
-    $names = @("RestoreJob", "UpdateJob", "InstallJob", "DriverScanJob", "DriverToolJob", "HelperPlanJob")
+    $names = @("RestoreJob", "UpdateJob", "InstallJob", "DriverScanJob", "DriverToolJob", "HelperPlanJob", "TweakApplyJob")
     $jobs = @(foreach ($name in $names) {
         if ($null -ne $script:WinToolState[$name]) { $script:WinToolState[$name] }
     })
@@ -979,6 +979,9 @@ function Complete-WinToolRunCancellation {
         }
         Update-WinToolTweakCount
         Sync-WinToolHomeTweakRow
+        # Some changes may have run before the stop. Read the real state again.
+        $script:WinToolState.TweakStateRead = $false
+        Start-WinToolTweakStateRead
     }
     if ($script:WinToolState.DriverScanCancel) { Show-WinToolDriverScanEnd }
     Sync-WinToolBusyState -Busy $false
@@ -1110,6 +1113,12 @@ function Update-WinToolLogPump {
     $tweakStateJob = $script:WinToolState.TweakStateJob
     if ($null -ne $tweakStateJob -and $tweakStateJob.Sync.Done) {
         Complete-WinToolTweakStateRead
+    }
+
+    $tweakApplyJob = $script:WinToolState.TweakApplyJob
+    if ($null -ne $tweakApplyJob) {
+        if ($tweakApplyJob.Sync.Done) { Complete-WinToolTweakApplyJob }
+        else { Sync-WinToolTweakApplyLog }
     }
 
     $systemJob = $script:WinToolState.SystemJob
@@ -1305,6 +1314,8 @@ function New-WinToolWindow {
         WarmViews = @()
         TweakStateRead = $false
         TweakStateJob = $null
+        TweakApplyJob = $null
+        HomeTweakFixPending = $null
         TweakStateGeneration = 0
         TweakLayoutSignature = ""
         SystemJob = $null
