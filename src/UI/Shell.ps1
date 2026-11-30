@@ -451,7 +451,7 @@ function Initialize-WinToolDeferredView {
     Enter-WinToolUiWork -Name $mark
     try {
         switch ($Name) {
-            "Install" { Initialize-WinToolInstallView }
+            "Install" { Initialize-WinToolInstallView -Sliced:([bool]$script:WinToolSliceViews) }
             "Tweaks" { Initialize-WinToolTweakView }
             "Terminal" { Initialize-WinToolTerminalView }
             "Drivers" { Initialize-WinToolDriverView }
@@ -469,6 +469,8 @@ function Initialize-WinToolDeferredView {
 function Start-WinToolAfterFirstFrame {
     if ($script:WinToolShuttingDown -or $script:WinToolAfterFirstFrame) { return }
     $script:WinToolAfterFirstFrame = $true
+    # From here on Install builds its cards in slices (see Initialize-WinToolInstallView).
+    $script:WinToolSliceViews = $true
     $script:WinToolAfterFirstFrameStep = 0
     $script:WinToolHomeCardReady = $false
     $timer = [System.Windows.Threading.DispatcherTimer]::new([System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
@@ -582,6 +584,15 @@ function Invoke-WinToolAfterFirstFrameStep {
                 catch {
                     Write-WinToolLog -Message $_.Exception.Message -Level "warn"
                     $more = $false
+                }
+                if (-not $more -and -not [bool]$script:WinToolState.PagesWarmed) {
+                    # Then the other pages, one per idle slot: Install builds
+                    # its cards in 25 ms slices, so a click is never queued
+                    # behind a whole page build (Install took 1.8 s cold).
+                    $script:WinToolState.PagesWarmed = $true
+                    $ready = $script:WinToolState.ViewReady
+                    $script:WinToolState.WarmViews = @(@("Install", "Tweaks", "Drivers", "Updates", "Config", "Features", "Fixes") | Where-Object { $null -eq $ready -or -not [bool]$ready[$_] })
+                    Invoke-WinToolNavWarmupStep
                 }
                 $again = $more
             }

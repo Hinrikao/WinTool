@@ -470,7 +470,7 @@ catch {
 Set-WinToolFeatureWatch -Name "Install" -Seconds 180
 try {
     Switch-WinToolView -Name "Install"
-    $null = Wait-WinToolFeature -TimeoutMs 8000 -Until { @($script:WinToolState.AppRows).Count -gt 0 }
+    $null = Wait-WinToolFeature -TimeoutMs 8000 -Until { @($script:WinToolState.AppRows).Count -gt 0 -and -not [bool]$script:WinToolState.InstallBuilding }
     $search = Get-WinToolUi -Name "AppSearch"
     $search.Text = "Firefox"
     $null = Wait-WinToolFeature -TimeoutMs 3000 -Until { $true }

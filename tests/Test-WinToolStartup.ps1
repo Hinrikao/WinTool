@@ -352,7 +352,7 @@ if ($null -ne $script:WinToolNavHistory) { $navHistory = @($script:WinToolNavHis
 $renderBudget = 100
 $gapAfterBudget = 150
 if ($env:GITHUB_ACTIONS -eq "true") { $renderBudget = 250; $gapAfterBudget = 400 }
-$firstBudget = 1500
+$firstBudget = 1000
 $navOver = New-Object System.Collections.Generic.List[string]
 $clickCount = [Math]::Min($script:NavClickLog.Count, $navHistory.Count)
 for ($i = 0; $i -lt $navHistory.Count; $i++) {

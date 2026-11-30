@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: MIT
 
 function Initialize-WinToolInstallView {
+    # Sliced builds the empty sections now and the app cards in short slices
+    # from a Background timer, so the page (and any click) never waits on
+    # all ~180 cards at once (1.8 s on a CI runner).
+    param([switch]$Sliced)
     $catalog = Get-WinToolAppCatalog
     $hostPanel = Get-WinToolUi -Name "AppCategories"
     $hostPanel.Children.Clear()
@@ -19,6 +23,8 @@ function Initialize-WinToolInstallView {
     $chips.Add([pscustomobject]@{ Tag = "installed"; Text = (Get-WinToolText "msg.installed-n" 0) })
     $chips.Add([pscustomobject]@{ Tag = "updates"; Text = (Get-WinToolText "msg.updates-n" 0) })
 
+    $pendingApps = New-Object System.Collections.Generic.List[object]
+    $script:WinToolState.InstallPending = $pendingApps
     $first = $true
     foreach ($category in @(Get-WinToolNote -Object $catalog -Name "categories" -Default @())) {
         $chipText = [string](Get-WinToolNote -Object $category -Name "chip" -Default ([string]$category.name))
@@ -34,26 +40,17 @@ function Initialize-WinToolInstallView {
         $grid = New-Object System.Windows.Controls.Primitives.UniformGrid
         $grid.Columns = 5
         $grid.Margin = [System.Windows.Thickness]::new(0, 0, -10, 0)
-        $appRows = @()
-        foreach ($app in @(Get-WinToolNote -Object $category -Name "apps" -Default @())) {
-            $row = New-WinToolAppRow -App $app -CategoryName ([string]$category.name)
-            $row | Add-Member -NotePropertyName CategoryId -NotePropertyValue ([string]$category.id)
-            [void]$grid.Children.Add($row.Panel)
-            $appRows += $row
-        }
         [void]$section.Children.Add($grid)
         [void]$hostPanel.Children.Add($section)
+        $categoryIndex = @($script:WinToolState.CategoryRows).Count
         $script:WinToolState.CategoryRows += [pscustomobject]@{
             Id = [string]$category.id
             Card = $section
             Grid = $grid
-            Apps = $appRows
+            Apps = @()
         }
-        foreach ($row in $appRows) {
-            $script:WinToolState.AppRows += $row
-            foreach ($eventName in @("Checked", "Unchecked")) {
-                Register-WinToolUiEvent -Control $row.Checkbox -EventName $eventName -Name "Install: tick an app" -Action { Sync-WinToolAppCount }
-            }
+        foreach ($app in @(Get-WinToolNote -Object $category -Name "apps" -Default @())) {
+            $pendingApps.Add([pscustomobject]@{ Index = $categoryIndex; App = $app; CategoryName = [string]$category.name; CategoryId = [string]$category.id })
         }
     }
 
@@ -132,12 +129,21 @@ function Initialize-WinToolInstallView {
             $eventData.Handled = $true
         }
     }
-    Update-WinToolAppChip
-    Sync-WinToolAppCount
-    if ($null -ne $script:WinToolWindow -and $script:WinToolWindow.IsLoaded -and -not [bool]$script:WinToolState.AppsDetected -and $null -eq $script:WinToolState.DetectJob) {
-        Update-WinToolLocalPackageCache | Out-Null
-        Start-WinToolAppDetection
+    if ($Sliced -and $null -ne $script:WinToolWindow) {
+        $script:WinToolState.InstallBuilding = $true
+        Update-WinToolAppChip
+        Sync-WinToolAppCount
+        $pump = New-Object System.Windows.Threading.DispatcherTimer ([System.Windows.Threading.DispatcherPriority]::Background)
+        $pump.Interval = [TimeSpan]::FromMilliseconds(1)
+        Register-WinToolUiEvent -Control $pump -EventName "Tick" -Name "Install: build app cards" -Action {
+            param($source)
+            if ($script:WinToolShuttingDown -or -not (Invoke-WinToolInstallRowSlice -BudgetMs 25)) { $source.Stop() }
+        }
+        $script:WinToolState.InstallPump = $pump
+        $pump.Start()
+        return
     }
+    $null = Invoke-WinToolInstallRowSlice -BudgetMs 0
 }
 
 function Get-WinToolInstallWidth {
@@ -301,6 +307,57 @@ function New-WinToolAppIconImage {
     $image.CacheMode = New-Object System.Windows.Media.BitmapCache
     $image.Clip = New-Object System.Windows.Media.RectangleGeometry ([System.Windows.Rect]::new(0, 0, 32, 32), 8, 8)
     return $image
+}
+
+function Invoke-WinToolInstallRowSlice {
+    # Builds app cards until BudgetMs runs out (0 means all of them). Returns
+    # $true while cards are left.
+    param([int]$BudgetMs = 0)
+    $pending = $script:WinToolState.InstallPending
+    if ($null -eq $pending) { return $false }
+    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+    $built = New-Object System.Collections.Generic.List[object]
+    while ($pending.Count -gt 0 -and ($BudgetMs -le 0 -or $clock.ElapsedMilliseconds -lt $BudgetMs)) {
+        $item = $pending[0]
+        $pending.RemoveAt(0)
+        $categoryRow = @($script:WinToolState.CategoryRows)[[int]$item.Index]
+        $row = New-WinToolAppRow -App $item.App -CategoryName ([string]$item.CategoryName)
+        $row | Add-Member -NotePropertyName CategoryId -NotePropertyValue ([string]$item.CategoryId)
+        [void]$categoryRow.Grid.Children.Add($row.Panel)
+        $categoryRow.Apps = @($categoryRow.Apps) + $row
+        $built.Add($row)
+        foreach ($eventName in @("Checked", "Unchecked")) {
+            Register-WinToolUiEvent -Control $row.Checkbox -EventName $eventName -Name "Install: tick an app" -Action { Sync-WinToolAppCount }
+        }
+    }
+    if ($built.Count -gt 0) { $script:WinToolState.AppRows = @($script:WinToolState.AppRows) + $built.ToArray() }
+    if ($pending.Count -gt 0) { return $true }
+    $script:WinToolState.InstallPending = $null
+    Complete-WinToolInstallCardBuild
+    return $false
+}
+
+function Complete-WinToolInstallBuildNow {
+    # A profile, a selection, or detection needs every card: finish the build.
+    if ($null -eq $script:WinToolState -or $null -eq $script:WinToolState.InstallPending) { return }
+    if ($null -ne $script:WinToolState.InstallPump) { $script:WinToolState.InstallPump.Stop() }
+    $null = Invoke-WinToolInstallRowSlice -BudgetMs 0
+}
+
+function Complete-WinToolInstallCardBuild {
+    $wasSliced = [bool]$script:WinToolState.InstallBuilding
+    $script:WinToolState.InstallBuilding = $false
+    if ($wasSliced) {
+        # Cards added after a search or filter, or after the width changed.
+        Update-WinToolAppFilter
+        Update-WinToolInstallLayout -Width (Get-WinToolInstallWidth)
+    }
+    Update-WinToolAppChip
+    Sync-WinToolAppCount
+    if ($null -ne $script:WinToolWindow -and $script:WinToolWindow.IsLoaded -and -not [bool]$script:WinToolState.AppsDetected -and $null -eq $script:WinToolState.DetectJob) {
+        Update-WinToolLocalPackageCache | Out-Null
+        Start-WinToolAppDetection
+    }
 }
 
 function New-WinToolAppRow {
@@ -669,6 +726,7 @@ function Open-WinToolApp {
 $script:WinToolDetectTimeoutSeconds = 300
 
 function Start-WinToolAppDetection {
+    Complete-WinToolInstallBuildNow
     if ($null -ne $script:WinToolState.DetectJob) {
         return
     }
@@ -966,6 +1024,7 @@ function Update-WinToolAppFilter {
 }
 
 function Get-WinToolCheckedApp {
+    Complete-WinToolInstallBuildNow
     $selected = New-Object System.Collections.Generic.List[object]
     foreach ($row in @($script:WinToolState.AppRows)) {
         if ($row.Checkbox.IsChecked -eq $true) {
@@ -980,6 +1039,7 @@ function Sync-WinToolAppCheck {
         [string[]]$Id,
         [switch]$OnlyThese
     )
+    Complete-WinToolInstallBuildNow
     $wanted = @{}
     foreach ($item in @($Id)) {
         if (-not [string]::IsNullOrWhiteSpace($item)) {
