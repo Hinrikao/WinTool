@@ -1264,6 +1264,13 @@ function New-WinToolWindow {
     Add-Type -AssemblyName PresentationFramework
     Add-Type -AssemblyName PresentationCore
     Add-Type -AssemblyName WindowsBase
+    # A blocking full garbage collection stalls the dispatcher for hundreds of
+    # milliseconds. Sustained low latency keeps gen2 work in the background
+    # while the window is open; Show-WinToolWindow restores the mode on close.
+    if ($null -eq $script:WinToolGcLatencyBefore) {
+        $script:WinToolGcLatencyBefore = [System.Runtime.GCSettings]::LatencyMode
+    }
+    try { [System.Runtime.GCSettings]::LatencyMode = [System.Runtime.GCLatencyMode]::SustainedLowLatency } catch { $null = $_.Exception.Message }
 
     $script:WinToolState = @{
         Busy = $false
@@ -1689,6 +1696,10 @@ function Show-WinToolWindow {
     }
     finally {
         Stop-WinToolBackgroundWork
+        if ($null -ne $script:WinToolGcLatencyBefore) {
+            try { [System.Runtime.GCSettings]::LatencyMode = $script:WinToolGcLatencyBefore } catch { $null = $_.Exception.Message }
+            $script:WinToolGcLatencyBefore = $null
+        }
         Exit-WinToolSingleInstance
         Complete-WinToolLaunchHostRestore
         # Closing already detached a hidden console and ended that process.

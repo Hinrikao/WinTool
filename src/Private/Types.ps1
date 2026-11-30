@@ -175,6 +175,7 @@ function Start-WinToolPostRenderHeartbeat {
     if ($null -ne $script:WinToolDispatcherBeat) {
         $script:WinToolDispatcherBeat.Restart()
         $script:WinToolDispatcherLastMs = 0
+        $script:WinToolDispatcherGcMs = Get-WinToolGcPauseTime
     }
 }
 
@@ -265,6 +266,16 @@ function Invoke-WinToolMeasuredWork {
     }
 }
 
+function Get-WinToolGcPauseTime {
+    # GC.GetTotalPauseDuration exists on .NET 7 and later, not on 5.1.
+    if ($null -eq $script:WinToolGcPauseMethod) {
+        $script:WinToolGcPauseMethod = [System.GC].GetMethod("GetTotalPauseDuration")
+        if ($null -eq $script:WinToolGcPauseMethod) { $script:WinToolGcPauseMethod = $false }
+    }
+    if ($script:WinToolGcPauseMethod -eq $false) { return -1 }
+    return [double]([System.GC]::GetTotalPauseDuration().TotalMilliseconds)
+}
+
 function Start-WinToolDispatcherHeartbeat {
     if ($null -ne $script:WinToolDispatcherHeartbeat) {
         return
@@ -274,6 +285,7 @@ function Start-WinToolDispatcherHeartbeat {
     }
     $script:WinToolDispatcherBeat = [System.Diagnostics.Stopwatch]::StartNew()
     $script:WinToolDispatcherLastMs = 0
+    $script:WinToolDispatcherGcMs = Get-WinToolGcPauseTime
     # Input is higher than ApplicationIdle, so the tick runs between post-paint
     # idle slices instead of letting several of them stack into one gap.
     $timer = [System.Windows.Threading.DispatcherTimer]::new([System.Windows.Threading.DispatcherPriority]::Input)
@@ -283,6 +295,9 @@ function Start-WinToolDispatcherHeartbeat {
         if ($null -ne $script:WinToolDispatcherBeat) { $now = [int]$script:WinToolDispatcherBeat.ElapsedMilliseconds }
         $gap = $now - [int]$script:WinToolDispatcherLastMs
         $script:WinToolDispatcherLastMs = $now
+        $gcBefore = $script:WinToolDispatcherGcMs
+        $script:WinToolDispatcherGcMs = Get-WinToolGcPauseTime
+        $script:WinToolDispatcherLastGcMs = $gcBefore
         # A 50 ms timer naturally wakes at ~50 ms; only record extra stall.
         if ($gap -ge 100) {
             $work = [string]$script:WinToolUiWork
@@ -292,10 +307,17 @@ function Start-WinToolDispatcherHeartbeat {
             if ($null -eq $script:WinToolDispatcherGaps) {
                 $script:WinToolDispatcherGaps = New-Object System.Collections.Generic.List[object]
             }
+            # Record how much of the stall the garbage collector caused (.NET 7+).
+            $gcMs = -1
+            $gcTotal = Get-WinToolGcPauseTime
+            if ($gcTotal -ge 0) {
+                $gcMs = [int]($gcTotal - [double]$script:WinToolDispatcherLastGcMs)
+            }
             [void]$script:WinToolDispatcherGaps.Add([pscustomobject]@{
                     AtMs  = $now
                     GapMs = $gap
                     Work  = $work
+                    GcMs  = $gcMs
                 })
         }
     }
