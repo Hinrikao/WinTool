@@ -1150,6 +1150,7 @@ function Update-WinToolLogPump {
     if ($null -ne $restore -and $restore.Sync.Done) {
         $ok = [bool]$restore.Sync.Ok
         $errorMessage = [string]$restore.Sync.Error
+        Write-WinToolRestorePointLog -Sync $restore.Sync
         Stop-WinToolThread -Job $restore
         $script:WinToolState.RestoreJob = $null
         Complete-WinToolRestorePoint -Ok $ok -ErrorMessage $errorMessage

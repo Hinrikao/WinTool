@@ -626,6 +626,7 @@ function Complete-WinToolRestorePoint {
         return
     }
     if (-not $Ok) {
+        Write-WinToolLog -Message (Get-WinToolText "msg.restore-point-was-not-created-n" $ErrorMessage) -Level "warn" -Diagnostic
         $continue = Request-WinToolConfirmation -Message ((Get-WinToolText "drivers.restore.missing") -f $ErrorMessage) -Title (Get-WinToolText "drivers.restore.title")
         if (-not $continue) {
             foreach ($entry in @($script:WinToolState.TweakQueue)) {
@@ -638,10 +639,10 @@ function Complete-WinToolRestorePoint {
             Write-WinToolLog -Message (Get-WinToolText "msg.tweaks-were-not-changed") -Level "warn"
             return
         }
-        Write-WinToolLog -Message (Get-WinToolText "drivers.restore.continue") -Level "warn"
+        Write-WinToolLog -Message (Get-WinToolText "drivers.restore.continue") -Level "warn" -Diagnostic
     }
     else {
-        Write-WinToolLog -Message (Get-WinToolText "drivers.restore.created") -Level "ok"
+        Write-WinToolLog -Message (Get-WinToolText "drivers.restore.created") -Level "ok" -Diagnostic
     }
     $script:WinToolState.RestorePointDone = $true
     Sync-WinToolBusyState -Busy $false

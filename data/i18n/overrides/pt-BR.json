@@ -471,6 +471,7 @@
   "msg.windows-disk": "Disco do Windows",
   "msg.windows-disk-n-n": "Disco do Windows: {0} ({1})",
   "msg.windows-features": "Recursos do Windows",
+  "msg.windows-powershell-fallback-failed-n": "O Windows PowerShell 5.1 também não conseguiu criar: {0}",
   "msg.windows-update-mode-set-to-n": "Modo do Windows Update definido como {0}.",
   "msg.windows-update-scan-failed-n": "A verificação do Windows Update falhou. {0}",
   "msg.winget-returned-nothing-see-the-log": "O winget não retornou nada. Veja o log.",

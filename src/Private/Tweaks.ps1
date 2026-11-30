@@ -113,45 +113,69 @@ function Get-WinToolRestorePointScript {
     $scriptText = @'
 param($Sync, $Description)
 $ErrorActionPreference = "Stop"
+# Every attempt goes to $Sync.Log; the caller writes it to wintool.log.
+if ($null -eq $Sync.Log) { $Sync.Log = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList)) }
+$log = {
+    param([string]$Level, [string]$Text)
+    [void]$Sync.Log.Add(@($Level, ("Restore point: " + $Text)))
+}
+$key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore"
+$hadFrequency = $false
+$previousFrequency = 0
+$frequencySet = $false
 try {
-    # Enable-ComputerRestore and Checkpoint-Computer only exist in Windows
-    # PowerShell 5.1. They call the SystemRestore WMI class with privileges
-    # enabled on the connection; without that, Enable returns 5 (access
-    # denied) even in an elevated PowerShell 7. System.Management does the
-    # same call in 5.1 and 7. Tests swap the call through WinToolRestoreInvoke.
+    $drive = $env:SystemDrive + "\"
+    $elevated = $false
+    try { $elevated = ([Security.Principal.WindowsPrincipal][Security.Principal.WindowsIdentity]::GetCurrent()).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) } catch { $elevated = $false }
+    & $log "info" ("PowerShell {0} {1}, elevated={2}, process {3}, drive {4}" -f $PSVersionTable.PSEdition, $PSVersionTable.PSVersion, $elevated, $PID, $drive)
+
+    # WMI call. Tests swap it through WinToolRestoreInvoke. Arguments go in by
+    # name from GetMethodParameters: Enable takes Drive and WaitTillEnabled,
+    # and the old positional call left WaitTillEnabled out.
     $invoke = $null
     if (-not [string]::IsNullOrWhiteSpace([string]$global:WinToolRestoreInvoke)) {
         $invoke = [scriptblock]::Create([string]$global:WinToolRestoreInvoke)
     }
     else {
         $invoke = {
-            param([string]$Method, [object[]]$Argument)
+            param([string]$Method, [hashtable]$Argument)
             try { Add-Type -AssemblyName System.Management -ErrorAction Stop } catch { $null = $_ }
             $options = New-Object System.Management.ConnectionOptions
             $options.EnablePrivileges = $true
             $options.Impersonation = [System.Management.ImpersonationLevel]::Impersonate
-            $scope = New-Object System.Management.ManagementScope -ArgumentList "\\.\root\default", $options
+            $options.Authentication = [System.Management.AuthenticationLevel]::PacketPrivacy
+            $scope = New-Object System.Management.ManagementScope -ArgumentList "\\localhost\root\default", $options
             $scope.Connect()
             $class = New-Object System.Management.ManagementClass -ArgumentList $scope, (New-Object System.Management.ManagementPath -ArgumentList "SystemRestore"), $null
-            try { return [int]$class.InvokeMethod($Method, $Argument) }
-            finally { $class.Dispose() }
+            try {
+                $in = $class.GetMethodParameters($Method)
+                foreach ($name in @($Argument.Keys)) { $in[$name] = $Argument[$name] }
+                $out = $class.InvokeMethod($Method, $in, $null)
+                return [int]$out["ReturnValue"]
+            }
+            finally {
+                # On a machine without the class, Dispose itself throws "Not found".
+                try { $class.Dispose() } catch { $null = $_ }
+            }
         }
     }
-    $drive = $env:SystemDrive + "\"
-    $code = [int](& $invoke "Enable" @($drive))
-    if ($code -ne 0 -and $code -ne 1056) {
-        $policy = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore"
-        $blocked = $false
-        if (Test-Path -LiteralPath $policy) {
-            $values = Get-ItemProperty -LiteralPath $policy -ErrorAction SilentlyContinue
-            if ($null -ne $values -and ([int]$values.DisableSR -eq 1 -or [int]$values.DisableConfig -eq 1)) { $blocked = $true }
-        }
-        if ($blocked) { throw (Get-WinToolText "msg.system-restore-is-turned-off-by-a-policy") }
-        throw ((Get-WinToolText "msg.system-restore-could-not-be-turned-on-n-n") -f $drive, $code)
+
+    # RPSessionInterval=1 means protection is already on for the system
+    # drive; Enable is then skipped (it returned 5 on a PC where it was on).
+    $interval = $null
+    if (-not [string]::IsNullOrWhiteSpace([string]$global:WinToolRestoreSessionInterval)) { $interval = [int]$global:WinToolRestoreSessionInterval }
+    else {
+        try { $interval = [int](Get-ItemProperty -LiteralPath $key -Name "RPSessionInterval" -ErrorAction Stop).RPSessionInterval } catch { $interval = $null }
     }
-    $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore"
-    $hadFrequency = $false
-    $previousFrequency = 0
+    $policy = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore"
+    if (Test-Path -LiteralPath $policy) {
+        $values = Get-ItemProperty -LiteralPath $policy -ErrorAction SilentlyContinue
+        if ($null -ne $values -and ([int]$values.DisableSR -eq 1 -or [int]$values.DisableConfig -eq 1)) {
+            & $log "error" "turned off by policy (DisableSR or DisableConfig)"
+            throw (Get-WinToolText "msg.system-restore-is-turned-off-by-a-policy")
+        }
+    }
+
     if (Test-Path -LiteralPath $key) {
         $item = Get-ItemProperty -LiteralPath $key -Name "SystemRestorePointCreationFrequency" -ErrorAction SilentlyContinue
         if ($null -ne $item) {
@@ -164,30 +188,112 @@ try {
     }
     # Windows skips a second restore point within 24 hours unless this is 0.
     New-ItemProperty -LiteralPath $key -Name "SystemRestorePointCreationFrequency" -PropertyType DWord -Value 0 -Force | Out-Null
-    try {
-        # Type 12 is MODIFY_SETTINGS, event 100 is BEGIN_SYSTEM_CHANGE.
-        $created = [int](& $invoke "CreateRestorePoint" @([string]$Description, [uint32]12, [uint32]100))
-        if ($created -ne 0) {
-            throw ((Get-WinToolText "msg.windows-did-not-create-the-restore-point-n") -f $created)
+    $frequencySet = $true
+    & $log "info" "SystemRestorePointCreationFrequency set to 0 for this restore point"
+
+    $failure = $null
+    if ($interval -eq 1) {
+        & $log "info" "System Restore is already on (RPSessionInterval=1); Enable skipped"
+    }
+    else {
+        try {
+            $code = [int](& $invoke "Enable" @{ Drive = $drive; WaitTillEnabled = $true })
+            & $log "info" ("WMI SystemRestore.Enable('{0}') returned {1}" -f $drive, $code)
+            if ($code -ne 0 -and $code -ne 1056) { $failure = (Get-WinToolText "msg.system-restore-could-not-be-turned-on-n-n") -f $drive, $code }
+        }
+        catch {
+            & $log "warn" ("WMI SystemRestore.Enable failed: " + $_.Exception.Message)
+            $failure = $_.Exception.Message
         }
     }
-    finally {
-        if ($hadFrequency) {
-            New-ItemProperty -LiteralPath $key -Name "SystemRestorePointCreationFrequency" -PropertyType DWord -Value $previousFrequency -Force | Out-Null
+    if ($null -eq $failure) {
+        try {
+            # Type 12 is MODIFY_SETTINGS, event 100 is BEGIN_SYSTEM_CHANGE.
+            $created = [int](& $invoke "CreateRestorePoint" @{ Description = [string]$Description; RestorePointType = [uint32]12; EventType = [uint32]100 })
+            & $log "info" ("WMI SystemRestore.CreateRestorePoint returned {0}" -f $created)
+            if ($created -ne 0) { $failure = (Get-WinToolText "msg.windows-did-not-create-the-restore-point-n") -f $created }
+        }
+        catch {
+            & $log "warn" ("WMI SystemRestore.CreateRestorePoint failed: " + $_.Exception.Message)
+            $failure = $_.Exception.Message
+        }
+    }
+
+    if ($null -ne $failure) {
+        # Fallback: Windows PowerShell 5.1's own cmdlets in a child process.
+        & $log "warn" ("WMI path failed (" + $failure + "); trying Windows PowerShell 5.1 Enable-ComputerRestore and Checkpoint-Computer")
+        $safe = ([string]$Description).Replace("'", "''")
+        $command = "`$ErrorActionPreference = 'Stop'; `$ProgressPreference = 'SilentlyContinue'; " +
+            "try { Enable-ComputerRestore -Drive '" + $drive + "'; 'enable ok' } catch { 'enable: ' + `$_.Exception.Message }; " +
+            "Checkpoint-Computer -Description '" + $safe + "' -RestorePointType MODIFY_SETTINGS -WarningVariable cw -WarningAction SilentlyContinue; " +
+            "if (`$cw.Count -gt 0) { throw [string]`$cw[0] }; 'checkpoint ok'"
+        $output = ""
+        $exitCode = -1
+        if (-not [string]::IsNullOrWhiteSpace([string]$global:WinToolRestoreFallback)) {
+            $result = & ([scriptblock]::Create([string]$global:WinToolRestoreFallback)) $command
+            $output = [string]$result.Output
+            $exitCode = [int]$result.ExitCode
         }
         else {
-            Remove-ItemProperty -LiteralPath $key -Name "SystemRestorePointCreationFrequency" -ErrorAction SilentlyContinue
+            $exe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+            $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($command))
+            $output = (& $exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand $encoded 2>&1 | Out-String)
+            $exitCode = [int]$LASTEXITCODE
         }
+        $clean = (($output -replace "\s+", " ").Trim())
+        & $log "info" ("powershell.exe exited {0}: {1}" -f $exitCode, $clean)
+        if ($exitCode -ne 0 -or $clean -notmatch "checkpoint ok") {
+            & $log "error" "Windows PowerShell 5.1 fallback failed too"
+            throw ($failure + " " + (Get-WinToolText "msg.windows-powershell-fallback-failed-n" $clean))
+        }
+        & $log "ok" "created by the Windows PowerShell 5.1 fallback"
+    }
+    else {
+        & $log "ok" "created through WMI"
     }
     $Sync.Ok = $true
 }
 catch {
     $Sync.Ok = $false
     $Sync.Error = $_.Exception.Message
+    & $log "error" ("not created: " + $_.Exception.Message)
+}
+finally {
+    if ($frequencySet) {
+        try {
+            if ($hadFrequency) { New-ItemProperty -LiteralPath $key -Name "SystemRestorePointCreationFrequency" -PropertyType DWord -Value $previousFrequency -Force | Out-Null }
+            else { Remove-ItemProperty -LiteralPath $key -Name "SystemRestorePointCreationFrequency" -ErrorAction SilentlyContinue }
+        }
+        catch { & $log "warn" ("could not restore SystemRestorePointCreationFrequency: " + $_.Exception.Message) }
+    }
 }
 $Sync.Done = $true
 '@
     return $scriptText
+}
+
+function Write-WinToolRestorePointLog {
+    # Writes the attempts a restore point job recorded to wintool.log.
+    param($Sync)
+    if ($null -eq $Sync -or $null -eq $Sync.Log) { return }
+    foreach ($entry in @($Sync.Log.ToArray())) {
+        $level = [string]$entry[0]
+        if ($level -notin @("info", "ok", "warn", "error")) { $level = "info" }
+        if ($null -ne $script:WinToolHelperLogCallback) {
+            # In the elevated helper this forwards the line to the window,
+            # which writes wintool.log.
+            Write-WinToolLog -Message ([string]$entry[1]) -Level $level
+            continue
+        }
+        # Technical detail for bug reports: wintool.log only. The log panel
+        # gets the translated result line from the caller.
+        $prefix = "INFO"
+        if ($level -eq "ok") { $prefix = " OK " }
+        elseif ($level -eq "warn") { $prefix = "WARN" }
+        elseif ($level -eq "error") { $prefix = "FAIL" }
+        Write-WinToolDiagnosticLine -Line ("{0}  {1}  {2}" -f (Get-Date -Format "HH:mm:ss"), $prefix, [string]$entry[1])
+    }
+    $Sync.Log.Clear()
 }
 
 function Invoke-WinToolRestorePoint {
@@ -204,6 +310,8 @@ function Invoke-WinToolRestorePoint {
     }
     $body = [scriptblock]::Create((Get-WinToolRestorePointScript))
     & $body $sync $Description
+    # In the elevated helper Write-WinToolLog forwards these to the window.
+    Write-WinToolRestorePointLog -Sync $sync
     if (-not $sync.Ok) {
         $reason = [string]$sync.Error
         if ([string]::IsNullOrWhiteSpace($reason)) {

@@ -1627,5 +1627,6 @@
   "filter.textFile": "Text file",
   "filter.allFiles": "All files",
   "filter.profile": "WinTool profile",
-  "filter.winget": "winget package list"
+  "filter.winget": "winget package list",
+  "msg.windows-powershell-fallback-failed-n": "Windows PowerShell 5.1 could not create it either: {0}"
 }

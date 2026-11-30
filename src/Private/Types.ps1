@@ -166,7 +166,9 @@ function Initialize-WinToolCompiledType {
 function Start-WinToolIdleWork {
     param([Parameter(Mandatory = $true)][string]$Expression)
     if ($null -eq $script:WinToolWindow) { return }
-    $callback = [scriptblock]::Create($Expression)
+    # Named, so a dispatcher gap it causes is attributed in the startup table.
+    $label = "idle." + (($Expression -split '\s+')[0])
+    $callback = [scriptblock]::Create(("Invoke-WinToolMeasuredWork -Name '{0}' -Script {{ {1} }} | Out-Null" -f $label.Replace("'", "''"), $Expression))
     $null = $script:WinToolWindow.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::ApplicationIdle, [System.Action]$callback)
 }
 

@@ -173,27 +173,56 @@ Invoke-WinToolCompatStep -Name "Restore point in a background job" -Body {
     }
 }
 
-Invoke-WinToolCompatStep -Name "Restore point script with a stand-in for WMI" -Body {
-    # Runners have no System Restore. A stand-in for the privileged WMI call
-    # checks the calls and lets the rest of the script (registry handling)
-    # run for real.
+function Invoke-WinToolRestoreStub {
+    # Runs the restore point script in its own runspace with stand-ins for
+    # the WMI call and the Windows PowerShell 5.1 fallback; the registry
+    # handling runs for real.
+    param([string]$Invoke, [string]$Fallback, [string]$Interval)
     $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
+    # The script calls Get-WinToolText for its messages.
+    $state.Commands.Add((New-Object System.Management.Automation.Runspaces.SessionStateFunctionEntry -ArgumentList "Get-WinToolText", 'param($Key) $rest = @($args); if ($rest.Count -gt 0) { return ($Key + " " + ($rest -join " ")) }; return $Key'))
     $runspace = [runspacefactory]::CreateRunspace($state)
     $runspace.Open()
     try {
         $calls = [System.Collections.Generic.List[string]]::new()
         $runspace.SessionStateProxy.SetVariable("WinToolCimCalls", $calls)
-        $runspace.SessionStateProxy.SetVariable("WinToolRestoreInvoke", 'param($Method, $Argument) $global:WinToolCimCalls.Add("SystemRestore." + $Method); 0')
+        $runspace.SessionStateProxy.SetVariable("WinToolRestoreInvoke", $Invoke)
+        $runspace.SessionStateProxy.SetVariable("WinToolRestoreFallback", $Fallback)
+        $runspace.SessionStateProxy.SetVariable("WinToolRestoreSessionInterval", $Interval)
         $sync = @{ Done = $false; Ok = $false; Error = $null }
         $powershell = [powershell]::Create()
         $powershell.Runspace = $runspace
         [void]$powershell.AddScript((Get-WinToolRestorePointScript)).AddArgument($sync).AddArgument("WinTool compatibility stub")
         $null = $powershell.Invoke()
         $powershell.Dispose()
-        if (-not $sync.Done -or -not $sync.Ok) { throw ("The restore point script failed: " + [string]$sync.Error) }
-        if (($calls -join ",") -ne "SystemRestore.Enable,SystemRestore.CreateRestorePoint") { throw ("Unexpected WMI calls: " + ($calls -join ",")) }
+        return [pscustomobject]@{ Sync = $sync; Calls = ($calls -join ","); Log = (@($sync.Log | ForEach-Object { [string]$_[1] }) -join " | ") }
     }
     finally { $runspace.Dispose() }
+}
+
+Invoke-WinToolCompatStep -Name "Restore point script with a stand-in for WMI" -Body {
+    $ok = 'param($Method, $Argument) $global:WinToolCimCalls.Add("SystemRestore." + $Method); 0'
+    $run = Invoke-WinToolRestoreStub -Invoke $ok -Fallback "" -Interval "0"
+    if (-not $run.Sync.Done -or -not $run.Sync.Ok) { throw ("The restore point script failed: " + [string]$run.Sync.Error) }
+    if ($run.Calls -ne "SystemRestore.Enable,SystemRestore.CreateRestorePoint") { throw ("Unexpected WMI calls: " + $run.Calls) }
+    if ($run.Log -notmatch "elevated=" -or $run.Log -notmatch "Enable\('.:\\'\) returned 0" -or $run.Log -notmatch "created through WMI") { throw ("The attempts were not logged: " + $run.Log) }
+
+    # Already on (RPSessionInterval=1): Enable is skipped.
+    $run = Invoke-WinToolRestoreStub -Invoke $ok -Fallback "" -Interval "1"
+    if (-not $run.Sync.Ok -or $run.Calls -ne "SystemRestore.CreateRestorePoint") { throw ("With protection on, the calls were: " + $run.Calls + " " + [string]$run.Sync.Error) }
+
+    # Henrique's PC: WMI returns 5. The Windows PowerShell 5.1 fallback runs.
+    $denied = 'param($Method, $Argument) $global:WinToolCimCalls.Add("SystemRestore." + $Method); 5'
+    $fallbackOk = 'param($Command) $global:WinToolCimCalls.Add("powershell.exe"); if ($Command -notmatch "Enable-ComputerRestore" -or $Command -notmatch "Checkpoint-Computer" -or $Command -notmatch "MODIFY_SETTINGS") { throw "bad fallback command" }; [pscustomobject]@{ Output = "enable ok checkpoint ok"; ExitCode = 0 }'
+    $run = Invoke-WinToolRestoreStub -Invoke $denied -Fallback $fallbackOk -Interval "0"
+    if (-not $run.Sync.Ok -or $run.Calls -ne "SystemRestore.Enable,powershell.exe") { throw ("The 5.1 fallback did not rescue error 5: " + $run.Calls + " " + [string]$run.Sync.Error) }
+    if ($run.Log -notmatch "returned 5" -or $run.Log -notmatch "Windows PowerShell 5.1 fallback") { throw ("The fallback was not logged: " + $run.Log) }
+
+    # Both fail: the error names both and every attempt is logged.
+    $fallbackBad = 'param($Command) [pscustomobject]@{ Output = "enable ok Checkpoint-Computer : access denied"; ExitCode = 1 }'
+    $run = Invoke-WinToolRestoreStub -Invoke $denied -Fallback $fallbackBad -Interval "1"
+    if ($run.Sync.Ok -or [string]$run.Sync.Error -notmatch "msg.windows-powershell-fallback-failed-n") { throw ("A double failure was reported as: " + [string]$run.Sync.Error) }
+    if ($run.Log -notmatch "CreateRestorePoint returned 5" -or $run.Log -notmatch "exited 1" -or $run.Log -notmatch "not created") { throw ("The double failure was not logged: " + $run.Log) }
 }
 
 Invoke-WinToolCompatStep -Name "Restore point WMI connection enables privileges" -Body {
