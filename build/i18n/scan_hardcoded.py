@@ -95,6 +95,19 @@ def main() -> int:
             continue
         problems.append(f"assets/MainWindow.xaml: untracked XAML string {value!r}")
 
+    # An English window skips the startup text pass, so every XAML text with
+    # a ui.<id>.<Property> key must already read exactly like en.json.
+    for tag in re.finditer(r'<[\w:.]+\s([^>]*?)/?>', xaml, re.S):
+        attrs = dict(re.findall(r'([\w:.]+)="([^"]*)"', tag.group(1)))
+        for id_attr in ("x:Uid", "x:Name"):
+            element = attrs.get(id_attr)
+            if not element:
+                continue
+            for prop in ("Text", "Content", "Title", "ToolTip", "Header"):
+                key = f"ui.{element}.{prop}"
+                if key in EN and prop in attrs and decode_xml(attrs[prop]) != EN[key]:
+                    problems.append(f"assets/MainWindow.xaml: {key} reads {decode_xml(attrs[prop])!r} but en.json has {EN[key]!r}")
+
     for path in sorted((ROOT / "src").rglob("*.ps1")):
         rel = str(path.relative_to(ROOT)).replace("\\", "/")
         if rel.endswith("Strings.ps1"):
