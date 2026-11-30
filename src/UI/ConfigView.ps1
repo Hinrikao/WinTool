@@ -189,17 +189,17 @@ function Update-WinToolProfileSummary {
             break
         }
     }
-    $replay = "Terminal setup is saved with the profile."
+    $replay = Get-WinToolText "msg.terminal-setup-is-saved-with-the-profile"
     if (-not $terminal.enabled) {
-        $replay = "Terminal setup is not included when this profile is replayed."
+        $replay = Get-WinToolText "msg.terminal-setup-is-not-included-when-replayed"
     }
-    $text = "{0} apps selected, {1} tweaks on. Prompt: {2}. {3}" -f $apps.Count, $tweaks.Count, $prompt, $replay
+    $text = (Get-WinToolText "msg.profile-summary-n") -f $apps.Count, $tweaks.Count, $prompt, $replay
     (Get-WinToolUi -Name "ProfileSummary").Text = $text
     $preview = Get-WinToolUi -Name "ProfilePreview"
     if ($null -eq $preview) { return }
     $preview.Children.Clear()
     $shown = 6
-    Add-WinToolProfileHeading -Parent $preview -Text ("Apps | {0}" -f $apps.Count)
+    Add-WinToolProfileHeading -Parent $preview -Text ((Get-WinToolText "msg.apps-heading-n") -f $apps.Count)
     $appShown = 0
     foreach ($app in @($apps)) {
         if ($appShown -ge $shown) { break }
@@ -207,12 +207,12 @@ function Update-WinToolProfileSummary {
         $appShown++
     }
     if ($apps.Count -gt $shown) {
-        Add-WinToolProfileItem -Parent $preview -Text ("+ {0} more" -f ($apps.Count - $shown)) -Muted
+        Add-WinToolProfileItem -Parent $preview -Text ((Get-WinToolText "msg.plus-n-more") -f ($apps.Count - $shown)) -Muted
     }
     elseif ($apps.Count -eq 0) {
-        Add-WinToolProfileItem -Parent $preview -Text "No apps selected" -Muted
+        Add-WinToolProfileItem -Parent $preview -Text (Get-WinToolText "msg.no-apps-selected") -Muted
     }
-    Add-WinToolProfileHeading -Parent $preview -Text ("Tweaks | {0}" -f $tweaks.Count)
+    Add-WinToolProfileHeading -Parent $preview -Text ((Get-WinToolText "msg.tweaks-heading-n") -f $tweaks.Count)
     $tweakShown = 0
     foreach ($tweak in @($tweaks)) {
         if ($tweakShown -ge $shown) { break }
@@ -220,23 +220,23 @@ function Update-WinToolProfileSummary {
         $tweakShown++
     }
     if ($tweaks.Count -gt $shown) {
-        Add-WinToolProfileItem -Parent $preview -Text ("+ {0} more" -f ($tweaks.Count - $shown)) -Muted
+        Add-WinToolProfileItem -Parent $preview -Text ((Get-WinToolText "msg.plus-n-more") -f ($tweaks.Count - $shown)) -Muted
     }
     elseif ($tweaks.Count -eq 0) {
-        Add-WinToolProfileItem -Parent $preview -Text "No tweaks on" -Muted
+        Add-WinToolProfileItem -Parent $preview -Text (Get-WinToolText "msg.no-tweaks-on") -Muted
     }
     $theme = [string](Get-WinToolNote -Object $terminal -Name "promptStyle" -Default "")
     $fontId = [string](Get-WinToolNote -Object $terminal -Name "fontId" -Default "")
     $schemeId = [string](Get-WinToolNote -Object $terminal -Name "schemeId" -Default "")
-    Add-WinToolProfileHeading -Parent $preview -Text "Terminal"
+    Add-WinToolProfileHeading -Parent $preview -Text (Get-WinToolText "ui.t.terminal.Text")
     if ($terminal.enabled) {
         Add-WinToolProfileItem -Parent $preview -Text $prompt
-        if (-not [string]::IsNullOrWhiteSpace($theme)) { Add-WinToolProfileItem -Parent $preview -Text ("Theme: " + $theme) }
-        if (-not [string]::IsNullOrWhiteSpace($fontId)) { Add-WinToolProfileItem -Parent $preview -Text ("Font: " + $fontId) }
-        if (-not [string]::IsNullOrWhiteSpace($schemeId)) { Add-WinToolProfileItem -Parent $preview -Text ("Scheme: " + $schemeId) }
+        if (-not [string]::IsNullOrWhiteSpace($theme)) { Add-WinToolProfileItem -Parent $preview -Text (Get-WinToolText "msg.theme-colon-n" $theme) }
+        if (-not [string]::IsNullOrWhiteSpace($fontId)) { Add-WinToolProfileItem -Parent $preview -Text (Get-WinToolText "msg.font-colon-n" $fontId) }
+        if (-not [string]::IsNullOrWhiteSpace($schemeId)) { Add-WinToolProfileItem -Parent $preview -Text (Get-WinToolText "msg.scheme-colon-n" $schemeId) }
     }
     else {
-        Add-WinToolProfileItem -Parent $preview -Text "Not included in saved profiles" -Muted
+        Add-WinToolProfileItem -Parent $preview -Text (Get-WinToolText "msg.not-included-in-saved-profiles") -Muted
     }
 }
 
@@ -254,7 +254,7 @@ function Get-WinToolProfileFromUi {
     foreach ($tweak in $tweaks) {
         $tweakIds.Add([string]$tweak.id)
     }
-    return (ConvertTo-WinToolProfile -AppId $appIds.ToArray() -TweakId $tweakIds.ToArray() -Terminal (Get-WinToolTerminalChoice) -Name "My WinTool profile")
+    return (ConvertTo-WinToolProfile -AppId $appIds.ToArray() -TweakId $tweakIds.ToArray() -Terminal (Get-WinToolTerminalChoice) -Name (Get-WinToolText "msg.my-wintool-profile"))
 }
 
 function Import-WinToolProfileToUi {
@@ -418,7 +418,7 @@ function Set-WinToolDnsAdapterList {
 
 function Set-WinToolPowerPlanFromList {
     param([AllowEmptyString()][string]$Text)
-    $status = "Power plans are only on Windows."
+    $status = Get-WinToolText "msg.power-plans-are-only-on-windows"
     $script:WinToolState.UltimatePlanAdded = $false
     if (Test-WinToolWindows) {
         try {
@@ -504,13 +504,13 @@ function Get-WinToolSelectedDnsAdapter {
 
 function Sync-WinToolDnsSummary {
     $selected = @(Get-WinToolSelectedDnsAdapter)
-    $text = "No connected network adapter found."
+    $text = Get-WinToolText "msg.no-connected-network-adapter-found"
     if ($selected.Count -gt 0) {
         $lines = New-Object System.Collections.Generic.List[string]
         foreach ($adapter in $selected) {
             $lines.Add((Format-WinToolDnsSummary -Adapter $adapter))
         }
-        $text = "Now: " + ($lines -join [Environment]::NewLine)
+        $text = Get-WinToolText "msg.now-colon-n" ($lines -join [Environment]::NewLine)
     }
     (Get-WinToolUi -Name "DnsCurrent").Text = $text
 }
@@ -559,7 +559,7 @@ function Invoke-WinToolDnsClick {
         return
     }
     $steps = @(Get-WinToolDnsPlan -Adapter $adapters -Provider $provider -IncludeIpv6 $ipv6)
-    Invoke-WinToolPlanAsync -Step $steps -DoneMessage "DNS servers changed." -AfterDone "Update-WinToolSystemView"
+    Invoke-WinToolPlanAsync -Step $steps -DoneMessage (Get-WinToolText "msg.dns-servers-changed") -AfterDone "Update-WinToolSystemView"
 }
 
 function Invoke-WinToolPowerPlanClick {
@@ -570,14 +570,14 @@ function Invoke-WinToolPowerPlanClick {
         Write-WinToolLog -Message (Get-WinToolText "drivers.scan.wait") -Level "warn"
         return
     }
-    $message = "Add the Ultimate Performance power plan and switch to it?"
+    $message = Get-WinToolText "msg.add-the-ultimate-performance-plan-and-switch"
     if ($Action -eq "remove") {
-        $message = "Remove the Ultimate Performance plan WinTool added? If it is active, Windows goes back to Balanced."
+        $message = Get-WinToolText "msg.remove-the-ultimate-performance-plan-wintool-added"
     }
     $ok = Request-WinToolConfirmation -Message $message -Title (Get-WinToolText "msg.power-plan")
     if (-not $ok) {
         return
     }
     $steps = @(Get-WinToolPowerPlanPlan -Action $Action)
-    Invoke-WinToolPlanAsync -Step $steps -DoneMessage "Power plan updated." -AfterDone "Sync-WinToolPowerPlanStatus"
+    Invoke-WinToolPlanAsync -Step $steps -DoneMessage (Get-WinToolText "msg.power-plan-updated") -AfterDone "Sync-WinToolPowerPlanStatus"
 }

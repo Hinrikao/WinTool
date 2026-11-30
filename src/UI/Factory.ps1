@@ -185,7 +185,7 @@ function Write-WinToolUiError {
     if ($null -eq $script:WinToolUiErrors) {
         $script:WinToolUiErrors = New-Object System.Collections.Generic.List[object]
     }
-    $message = "Unknown error."
+    $message = Get-WinToolText "msg.unknown-error"
     if ($null -ne $ErrorRecord -and $null -ne $ErrorRecord.Exception) {
         $message = [string]$ErrorRecord.Exception.Message
     }
@@ -211,7 +211,7 @@ function Write-WinToolUiError {
     }
     $script:WinToolUiErrorShown[$Name] = $true
     try {
-        $text = "Something went wrong in '" + $Name + "'. WinTool is still open.`r`n`r`n" + $message
+        $text = (Get-WinToolText "msg.something-went-wrong-in-n" $Name) + "`r`n`r`n" + $message
         if (-not [string]::IsNullOrWhiteSpace($logPath)) {
             $text += "`r`n`r`nDetails: " + $logPath
         }

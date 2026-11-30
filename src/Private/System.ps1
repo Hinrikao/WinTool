@@ -81,7 +81,7 @@ function Format-WinToolDnsSummary {
     )
     $servers = @($Adapter.Servers)
     if ($servers.Count -eq 0) {
-        return ("{0}: no DNS servers reported" -f [string]$Adapter.Name)
+        return (Get-WinToolText "msg.n-no-dns-servers-reported" ([string]$Adapter.Name))
     }
     $text = "{0}: {1}" -f [string]$Adapter.Name, ($servers -join ", ")
     $provider = Resolve-WinToolDnsProvider -Server $servers -Catalog $Catalog
@@ -280,14 +280,14 @@ function Format-WinToolPowerPlanStatus {
         [string]$Name = (Get-WinToolText "catalog.system.powerPlan.name")
     )
     if ($State.Added) {
-        if ($State.Active) { return "$Name is added and active." }
-        return "$Name is added but another plan is active."
+        if ($State.Active) { return (Get-WinToolText "msg.n-is-added-and-active" $Name) }
+        return (Get-WinToolText "msg.n-is-added-but-another-plan-is-active" $Name)
     }
     if ($State.BuiltIn) {
-        if ($State.Active) { return "$Name is built into this Windows and active." }
-        return "$Name is built into this Windows. Adding it switches to it."
+        if ($State.Active) { return (Get-WinToolText "msg.n-is-built-in-and-active" $Name) }
+        return (Get-WinToolText "msg.n-is-built-in-adding-switches" $Name)
     }
-    return "$Name is not on this PC."
+    return (Get-WinToolText "msg.n-is-not-on-this-pc" $Name)
 }
 
 function Get-WinToolPowerPlanScript {

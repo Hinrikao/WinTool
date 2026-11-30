@@ -318,6 +318,46 @@ function Get-WinToolStepPackageId {
     return $id
 }
 
+# Plan steps keep an English Label because a few planners read it back. The
+# UI shows them through this table, so a pt-BR screen never shows the English.
+function Get-WinToolStepLabel {
+    param($Step)
+    # Inline so background jobs, which get only copied functions, see it too.
+    $patterns = @(
+        @{ Key = "msg.step-download-n"; Pattern = '^Download (.+)$' },
+        @{ Key = "msg.step-set-terminal-font-n"; Pattern = '^Set the Windows Terminal font to (.+)$' },
+        @{ Key = "msg.step-set-terminal-scheme-n"; Pattern = '^Set the Windows Terminal color scheme to (.+)$' },
+        @{ Key = "msg.step-apply-starship-preset-n"; Pattern = '^Apply the Starship preset (.+)$' },
+        @{ Key = "msg.step-set-windows-update-n"; Pattern = '^Set Windows Update to: (.+)$' },
+        @{ Key = "msg.step-set-dns-n-on-n"; Pattern = '^Set DNS to (.+) on (.+)$' },
+        @{ Key = "msg.step-use-font-in-profile-n-n"; Pattern = '^Use (.+) in the (.+) Terminal profile$' },
+        @{ Key = "msg.step-install-n-and-n-in-n"; Pattern = '^Install (zsh|Fish) and (.+?) in (\S+)(.*)$' },
+        @{ Key = "msg.step-install-omz-theme-in-n"; Pattern = '^Install the Oh My Zsh theme in (\S+)(.*)$' },
+        @{ Key = "msg.step-install-n-in-n"; Pattern = '^Install (.+?) in (\S+)(.*)$' },
+        @{ Key = "msg.step-install-n-for-n"; Pattern = '^Install (.+?) for (.+)$' },
+        @{ Key = "msg.step-update-n-for-n"; Pattern = '^Update (.+?) for (.+)$' },
+        @{ Key = "msg.install-n"; Pattern = '^Install (.+)$' },
+        @{ Key = "msg.step-add-ultimate-performance"; Pattern = '^Add the Ultimate Performance power plan$' },
+        @{ Key = "msg.step-remove-ultimate-performance"; Pattern = '^Remove the Ultimate Performance power plan$' }
+    )
+    $label = ""
+    if ($Step -is [string]) { $label = [string]$Step } elseif ($null -ne $Step) { $label = [string]$Step.Label }
+    if ([string]::IsNullOrWhiteSpace($label) -or [string]$script:WinToolLanguage -eq "en") { return $label }
+    $style = ""
+    if ($label -match '^(.*) \((.+) style\)$') {
+        $label = $Matches[1]
+        $style = Get-WinToolText "msg.n-style-suffix" $Matches[2]
+    }
+    foreach ($row in $patterns) {
+        $found = [regex]::Match($label, $row.Pattern)
+        if (-not $found.Success) { continue }
+        $values = @()
+        for ($i = 1; $i -lt $found.Groups.Count; $i++) { $values += [string]$found.Groups[$i].Value }
+        return ((Get-WinToolText -Key $row.Key -Format $values) + $style)
+    }
+    return ($label + $style)
+}
+
 function Get-WinToolStepChipName {
     param($Step)
     $type = [string]$Step.Type
@@ -337,14 +377,14 @@ function Get-WinToolStepChipName {
         return $label
     }
     if ($type -eq "font") {
-        $text = "Terminal font"
+        $text = Get-WinToolText "msg.terminal-font"
         if ($null -ne $Step.PSObject.Properties["Size"] -and [int]$Step.Size -ne 12) {
-            $text += " " + [int]$Step.Size + " pt"
+            $text = Get-WinToolText "msg.terminal-font-n-pt" ([int]$Step.Size)
         }
         return $text
     }
     if ($type -eq "ligatures") { return (Get-WinToolText "msg.font-ligatures-on") }
-    if ($type -eq "scheme") { return ($label -replace '^Set the Windows Terminal color scheme to ', 'Scheme ') }
+    if ($type -eq "scheme") { return (Get-WinToolText "msg.scheme-n" ($label -replace '^Set the Windows Terminal color scheme to ', '')) }
     if ($type -eq "banner") {
         if ([bool](Get-WinToolNote -Object $Step -Name "Undo" -Default $false)) { return (Get-WinToolText "msg.startup-banner-shown") }
         return (Get-WinToolText "msg.startup-banner-hidden")
@@ -474,25 +514,25 @@ function Format-WinToolPlanSummary {
     )
     $parts = New-Object System.Collections.Generic.List[string]
     if ($Tally.Installed.Count -gt 0) {
-        $parts.Add("Installed " + (Join-WinToolNameList -Name $Tally.Installed.ToArray()) + ".") | Out-Null
+        $parts.Add((Get-WinToolText "msg.installed-n-names" (Join-WinToolNameList -Name $Tally.Installed.ToArray()))) | Out-Null
     }
     if ($Tally.Uninstalled.Count -gt 0) {
         $parts.Add((Get-WinToolText "msg.removed-n" (Join-WinToolNameList -Name $Tally.Uninstalled.ToArray()))) | Out-Null
     }
     if ($Tally.AlreadyHad.Count -gt 0) {
-        $parts.Add("Already had " + (Join-WinToolNameList -Name $Tally.AlreadyHad.ToArray()) + ".") | Out-Null
+        $parts.Add((Get-WinToolText "msg.already-had-n" (Join-WinToolNameList -Name $Tally.AlreadyHad.ToArray()))) | Out-Null
     }
     if ($Tally.Updated.Count -gt 0) {
-        $parts.Add("Updated " + (Join-WinToolNameList -Name $Tally.Updated.ToArray()) + ".") | Out-Null
+        $parts.Add((Get-WinToolText "msg.updated-names-n" (Join-WinToolNameList -Name $Tally.Updated.ToArray()))) | Out-Null
     }
     if ($Tally.ConfigChanged.Count -gt 0) {
-        $parts.Add("Updated settings: " + (Join-WinToolNameList -Name $Tally.ConfigChanged.ToArray()) + ".") | Out-Null
+        $parts.Add((Get-WinToolText "msg.updated-settings-n" (Join-WinToolNameList -Name $Tally.ConfigChanged.ToArray()))) | Out-Null
     }
     if ($Tally.ConfigUnchanged.Count -gt 0) {
-        $parts.Add("Already set " + (Join-WinToolNameList -Name $Tally.ConfigUnchanged.ToArray()) + ".") | Out-Null
+        $parts.Add((Get-WinToolText "msg.already-set-n" (Join-WinToolNameList -Name $Tally.ConfigUnchanged.ToArray()))) | Out-Null
     }
     if ($Tally.Failed.Count -gt 0) {
-        $parts.Add("Failed: " + (Join-WinToolNameList -Name $Tally.Failed.ToArray()) + ".") | Out-Null
+        $parts.Add((Get-WinToolText "msg.failed-n-names" (Join-WinToolNameList -Name $Tally.Failed.ToArray()))) | Out-Null
     }
     if ($parts.Count -eq 0) {
         return (Get-WinToolText "msg.nothing-to-do")

@@ -33,9 +33,9 @@ function Initialize-WinToolTweakView {
     $groups = @{}
     $order = New-Object System.Collections.Generic.List[string]
     foreach ($tweak in @(Get-WinToolNote -Object $catalog -Name "tweaks" -Default @())) {
-        $categoryName = [string](Get-WinToolNote -Object $tweak -Name "category" -Default "Other")
+        $categoryName = [string](Get-WinToolNote -Object $tweak -Name "category" -Default (Get-WinToolText "msg.other"))
         if ([string]::IsNullOrWhiteSpace($categoryName)) {
-            $categoryName = "Other"
+            $categoryName = Get-WinToolText "msg.other"
         }
         if (-not $groups.ContainsKey($categoryName)) {
             $groups[$categoryName] = New-Object System.Collections.Generic.List[object]
@@ -213,7 +213,7 @@ function New-WinToolTweakRow {
     }
     else {
         $dot.SetResourceReference([System.Windows.Shapes.Shape]::FillProperty, "BrushOk")
-        $dot.ToolTip = "Safe"
+        $dot.ToolTip = Get-WinToolText "ui.t.safe.Text"
     }
     [void]$grid.Children.Add($dot)
 
@@ -248,7 +248,7 @@ function New-WinToolTweakRow {
     $toggle.VerticalAlignment = "Center"
     $toggle.Margin = [System.Windows.Thickness]::new(0, 0, 2, 0)
     $toggle.IsChecked = $false
-    $toggle.ToolTip = "Off"
+    $toggle.ToolTip = Get-WinToolText "msg.off"
     [System.Windows.Automation.AutomationProperties]::SetName($toggle, [string]$Tweak.name)
     [System.Windows.Controls.Grid]::SetColumn($toggle, 4)
     [void]$grid.Children.Add($toggle)
@@ -755,7 +755,7 @@ function Complete-WinToolTweakApplyJob {
     for ($index = 0; $index -lt $items.Count; $index++) {
         $entry = $items[$index]
         $row = $entry.Row
-        $name = [string](Get-WinToolNote -Object $row.Tweak -Name "name" -Default "Tweak")
+        $name = [string](Get-WinToolNote -Object $row.Tweak -Name "name" -Default (Get-WinToolText "msg.tweak"))
         $result = $null
         if ($index -lt $results.Count) { $result = $results[$index] }
         if ($null -ne $result -and [bool]$result.Ok) {
@@ -770,8 +770,8 @@ function Complete-WinToolTweakApplyJob {
             if ([string](Get-WinToolNote -Object $row.Tweak -Name "refresh" -Default "none") -eq "explorer") {
                 $needsExplorer = $true
             }
-            $verb = "Turned on"
-            if ([string]$entry.Direction -eq "Undo") { $verb = "Turned off" }
+            $verb = Get-WinToolText "msg.turned-on"
+            if ([string]$entry.Direction -eq "Undo") { $verb = Get-WinToolText "msg.turned-off" }
             Write-WinToolLog -Message ("{0}: {1}." -f $verb, $name) -Level "ok"
         }
         else {
@@ -853,7 +853,7 @@ function Request-WinToolTweakOn {
     if ($rows.Count -gt 10) { $names += "`n- ..." }
     $ok = $true
     if (-not $NoConfirm) {
-        $ok = Request-WinToolConfirmation -Message ((Get-WinToolText "msg.turn-on-n-tweak-s-from-n-n-wintool-creates-a-restore-poi") -f $rows.Count, $Label, $names) -Title "Tweaks"
+        $ok = Request-WinToolConfirmation -Message ((Get-WinToolText "msg.turn-on-n-tweak-s-from-n-n-wintool-creates-a-restore-poi") -f $rows.Count, $Label, $names) -Title (Get-WinToolText "ui.t.tweaks.Text")
     }
     if (-not $ok) {
         return
@@ -879,7 +879,7 @@ function Sync-WinToolTweakCheck {
     if (@($Id).Count -eq 0) {
         return
     }
-    Request-WinToolTweakOn -Id $Id -Label "the profile"
+    Request-WinToolTweakOn -Id $Id -Label (Get-WinToolText "msg.the-profile")
 }
 
 function Select-WinToolPreset {

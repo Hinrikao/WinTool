@@ -110,18 +110,18 @@ function Build-WinToolSimpleTerminalCard {
     foreach ($theme in @(Get-WinToolActiveOhMyPoshTheme)) {
         if ([string]$theme.id -eq [string]$choice.promptStyle) { $themeName = [string]$theme.name; break }
     }
-    [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title (Get-WinToolText "msg.windows-terminal") -Detail (Get-WinToolText "msg.the-window-this-prompt-opens-in") -Badge "App" -IconFile "terminal.png" -Glyph 0xE756))
-    [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title (Get-WinToolText "msg.powershell-7") -Detail (Get-WinToolText "msg.the-shell-wintool-configures") -Badge "Shell" -IconFile "powershell.png" -Glyph 0xE756))
+    [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title (Get-WinToolText "msg.windows-terminal") -Detail (Get-WinToolText "msg.the-window-this-prompt-opens-in") -Badge (Get-WinToolText "msg.badge-app") -IconFile "terminal.png" -Glyph 0xE756))
+    [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title (Get-WinToolText "msg.powershell-7") -Detail (Get-WinToolText "msg.the-shell-wintool-configures") -Badge (Get-WinToolText "msg.badge-shell") -IconFile "powershell.png" -Glyph 0xE756))
     [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title "Oh My Posh" -Detail (Get-WinToolText "msg.n-theme" $themeName) -Badge (Get-WinToolText "ui.t.prompt.Text") -IconFile "posh.png" -Glyph 0xE756))
-    [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title $fontName -Detail (Get-WinToolText "msg.icons-in-the-prompt-line") -Badge "Font" -Glyph 0xE8D2))
+    [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title $fontName -Detail (Get-WinToolText "msg.icons-in-the-prompt-line") -Badge (Get-WinToolText "msg.badge-font") -Glyph 0xE8D2))
     if ([bool]$choice.terminalIcons) {
-        [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title "Terminal-Icons" -Detail (Get-WinToolText "msg.folder-and-file-icons-in-listings") -Badge "Icons" -Glyph 0xE8B9))
+        [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title "Terminal-Icons" -Detail (Get-WinToolText "msg.folder-and-file-icons-in-listings") -Badge (Get-WinToolText "msg.badge-icons") -Glyph 0xE8B9))
     }
     if ([bool]$choice.psReadLine) {
-        [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title "PSReadLine" -Detail (Get-WinToolText "msg.history-suggestions-as-you-type") -Badge "Suggestions" -Glyph 0xE81C))
+        [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title "PSReadLine" -Detail (Get-WinToolText "msg.history-suggestions-as-you-type") -Badge (Get-WinToolText "msg.badge-suggestions") -Glyph 0xE81C))
     }
     if (Test-WinToolHideStartupBanner -Selection $choice) {
-        [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title (Get-WinToolText "catalog.terminal.extra.hide-startup-banner.name") -Detail (Get-WinToolText "msg.no-copyright-or-profile-loading-line-when-a-terminal-ope") -Badge "Terminal" -Glyph 0xE7B3))
+        [void]$list.Children.Add((New-WinToolSimpleIncludedRow -Title (Get-WinToolText "catalog.terminal.extra.hide-startup-banner.name") -Detail (Get-WinToolText "msg.no-copyright-or-profile-loading-line-when-a-terminal-ope") -Badge (Get-WinToolText "ui.t.terminal.Text") -Glyph 0xE7B3))
     }
     $lead = Get-WinToolUi -Name "TerminalSimpleLead"
     if ($null -ne $lead) {
@@ -507,13 +507,13 @@ function Invoke-WinToolTerminalClick {
     $choice = Get-WinToolTerminalChoice
     $summary = @(Get-WinToolTerminalSummary -Selection $choice -Update:$Update)
     $preview = ($summary -join "`n")
-    $title = "Apply this terminal setup?"
-    $done = "Terminal setup finished. Open a new terminal window to see the prompt."
+    $title = Get-WinToolText "msg.apply-this-terminal-setup"
+    $done = Get-WinToolText "msg.terminal-setup-finished-open-a-new-terminal"
     if ($Update) {
-        $title = "Update this terminal setup?"
-        $done = "Terminal update finished. Open a new terminal window to see the prompt."
+        $title = Get-WinToolText "msg.update-this-terminal-setup"
+        $done = Get-WinToolText "msg.terminal-update-finished-open-a-new-terminal"
     }
-    $ok = Request-WinToolConfirmation -Message ($title + "`n`n" + $preview) -Title "Terminal"
+    $ok = Request-WinToolConfirmation -Message ($title + "`n`n" + $preview) -Title (Get-WinToolText "ui.t.terminal.Text")
     if (-not $ok) { return }
     $steps = @(Get-WinToolTerminalPlan -Selection $choice)
     Invoke-WinToolPlanAsync -Step $steps -DoneMessage $done -AfterDone "Complete-WinToolTerminalApply" -Update:$Update
@@ -648,16 +648,16 @@ function Initialize-WinToolTerminalView {
     Register-WinToolUiEvent -Control (Get-WinToolUi -Name "NavTerminal") -EventName "Checked" -Name "Terminal: show the selection" -Action {
         $script:WinToolTerminalScrollPending = $true
     }
-    Build-WinToolSimpleTerminalCard
-    Build-WinToolPromptCard
-    Build-WinToolExtraToggle
-    Build-WinToolSchemeCard
-    Build-WinToolFontSizeList
-    Update-WinToolFontList
-    Update-WinToolPromptStyleList
-    Update-WinToolTerminalSummary
-    Update-WinToolTerminalPreview
-    Update-WinToolSimplePreview
+    # Each step is timed so a slow first open shows which part to move.
+    foreach ($step in @(
+            "Build-WinToolSimpleTerminalCard", "Build-WinToolPromptCard", "Build-WinToolExtraToggle",
+            "Build-WinToolSchemeCard", "Build-WinToolFontSizeList", "Update-WinToolFontList",
+            "Update-WinToolPromptStyleList", "Update-WinToolTerminalSummary", "Update-WinToolTerminalPreview",
+            "Update-WinToolSimplePreview")) {
+        $stepStarted = Get-Date
+        & $step
+        Write-WinToolStartupMark -Name ("terminal." + $step) -Started $stepStarted
+    }
     # Keep Advanced measured behind Simple so the first click does not lay it out.
     $script:WinToolTerminalSurfaceWarm = $true
     Set-WinToolTerminalModeView
@@ -1862,8 +1862,8 @@ function Update-WinToolFontList {
             $fontId = [string]$font.id
             if (-not $script:WinToolFontItemCache.ContainsKey($fontId)) {
                 $item = New-Object System.Windows.Controls.ComboBoxItem
-                $badge = "Installed - Programming font"
-                if ($font.nerd) { $badge = "Installed - Nerd Font" }
+                $badge = Get-WinToolText "msg.installed-programming-font"
+                if ($font.nerd) { $badge = Get-WinToolText "msg.installed-nerd-font" }
                 $item.Content = [string]$font.name
                 $item.ToolTip = $badge
                 $item.Tag = $fontId
@@ -2164,9 +2164,9 @@ function Update-WinToolTerminalPreview {
             $infoBlock.Text = ($parts -join $dot)
             $infoBlock.ToolTip = $infoBlock.Text
         }
-        $tip = "Font: " + $face
-        if ($waiting) { $tip += "`nLoading the theme colors from GitHub..." }
-        elseif ($promptId -eq "oh-my-posh" -and $null -eq $theme) { $tip += "`nTheme colors come from the WinTool catalog sample." }
+        $tip = Get-WinToolText "msg.font-colon-n" $face
+        if ($waiting) { $tip += "`n" + (Get-WinToolText "msg.loading-the-theme-colors-from-github") }
+        elseif ($promptId -eq "oh-my-posh" -and $null -eq $theme) { $tip += "`n" + (Get-WinToolText "msg.theme-colors-come-from-the-wintool-catalog-sample") }
         $border.ToolTip = $tip
         $script:WinToolPreviewKey = Get-WinToolPreviewKey
         Save-WinToolLivePreview -Key $script:WinToolPreviewKey
@@ -2208,7 +2208,7 @@ function Update-WinToolTerminalSummary {
         }
     }
     $steps = @(Get-WinToolTerminalPlan -Selection $script:WinToolTerminalChoice)
-    $lines = @($steps | ForEach-Object { [string]$_.Label })
+    $lines = @($steps | ForEach-Object { Get-WinToolStepLabel -Step $_ })
     $planText = ($lines -join "`n")
     $chips = @(Get-WinToolSummaryChip -Step $steps -Selection $script:WinToolTerminalChoice)
     $chipKey = (@($chips | ForEach-Object { [string]$_.Kind + "|" + [string]$_.Text }) -join ";")

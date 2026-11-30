@@ -746,7 +746,7 @@ function Move-WinToolPlanForward {
     if ($total -gt 0) {
         $percent = [int]((100.0 * $run.Index) / $total)
     }
-    Sync-WinToolProgress -Value $percent -Text (Get-WinToolText "status.summary.step" ([string]$step.Label) ($run.Index + 1) $total) -Indeterminate $false
+    Sync-WinToolProgress -Value $percent -Text (Get-WinToolText "status.summary.step" (Get-WinToolStepLabel -Step $step) ($run.Index + 1) $total) -Indeterminate $false
 
     if ([string]$step.Type -eq "wsl-shell" -and $run.SkipZsh) {
         Write-WinToolLog -Message (Get-WinToolText "msg.zsh-setup-is-waiting-on-a-reboot-run-terminal-setup-agai") -Level "warn"
@@ -759,7 +759,7 @@ function Move-WinToolPlanForward {
     $decision = Set-WinToolPlanStepDecision -Step $step -Cache $cache -Update:([bool]$run.Update)
     $run.Decision = $decision
     if (-not [bool]$decision.Run) {
-        Write-WinToolLog -Message (Get-WinToolText "msg.n-already-installed-skipped" $step.Label) -Level "ok"
+        Write-WinToolLog -Message (Get-WinToolText "msg.n-already-installed-skipped" (Get-WinToolStepLabel -Step $step)) -Level "ok"
         if ($null -ne $run.Tally) {
             Add-WinToolPlanStepOutcome -Tally $run.Tally -Step $step -Outcome ([string]$decision.Outcome)
         }
@@ -767,7 +767,7 @@ function Move-WinToolPlanForward {
         return
     }
 
-    Write-WinToolLog -Message ([string]$step.Label) -Level "info"
+    Write-WinToolLog -Message (Get-WinToolStepLabel -Step $step) -Level "info"
     $command = Get-WinToolPlanCommand -Step $step
     if ($null -eq $command) {
         try {
@@ -787,7 +787,7 @@ function Move-WinToolPlanForward {
             }
         }
         catch {
-            Write-WinToolLog -Message ((Get-WinToolText "msg.n-failed-n") -f [string]$step.Label, $_.Exception.Message) -Level "error"
+            Write-WinToolLog -Message ((Get-WinToolText "msg.n-failed-n") -f (Get-WinToolStepLabel -Step $step), $_.Exception.Message) -Level "error"
             if ($null -ne $run.Tally) {
                 Add-WinToolPlanStepOutcome -Tally $run.Tally -Step $step -Outcome "failed"
             }
@@ -798,7 +798,7 @@ function Move-WinToolPlanForward {
 
     $filePath = [string]$command.FilePath
     if ([string]::IsNullOrWhiteSpace($filePath) -or -not (Test-Path -LiteralPath $filePath)) {
-        Write-WinToolLog -Message ((Get-WinToolText "msg.skipped-n-because-the-program-was-not-found") -f [string]$step.Label) -Level "warn"
+        Write-WinToolLog -Message ((Get-WinToolText "msg.skipped-n-because-the-program-was-not-found") -f (Get-WinToolStepLabel -Step $step)) -Level "warn"
         if ([string]$step.Type -eq "winget") {
             Write-WinToolLog -Message (Get-WinToolText "msg.install-app-installer-from-the-microsoft-store-then-try-") -Level "warn"
         }
@@ -812,7 +812,7 @@ function Move-WinToolPlanForward {
         $run.Process = Start-WinToolAsyncProcess -FilePath $filePath -ArgumentList @($command.ArgumentList) -LineQueue $run.Queue
     }
     catch {
-        Write-WinToolLog -Message ((Get-WinToolText "msg.could-not-start-n-n") -f [string]$step.Label, $_.Exception.Message) -Level "error"
+        Write-WinToolLog -Message ((Get-WinToolText "msg.could-not-start-n-n") -f (Get-WinToolStepLabel -Step $step), $_.Exception.Message) -Level "error"
         $run.Process = $null
         Move-WinToolPlanForward
     }
@@ -845,15 +845,15 @@ function Complete-WinToolPlanStep {
     if ([string]$step.Type -eq "winget") {
         $result = ConvertTo-WinToolWingetResult -ExitCode $code -Output $output
         if ($result.Status -eq "Failed") {
-            Write-WinToolLog -Message ((Get-WinToolText "msg.n-failed-exit-n") -f [string]$step.Label, $code) -Level "error"
+            Write-WinToolLog -Message ((Get-WinToolText "msg.n-failed-exit-n") -f (Get-WinToolStepLabel -Step $step), $code) -Level "error"
             if ($null -ne $run.Tally) { Add-WinToolPlanStepOutcome -Tally $run.Tally -Step $step -Outcome "failed" }
         }
         elseif ($result.Status -eq "AlreadyInstalled") {
-            Write-WinToolLog -Message ("{0}: {1}." -f [string]$step.Label, (Get-WinToolWingetOutcomeText -Action (Get-WinToolWingetStepAction -Step $step) -Status $result.Status)) -Level "ok"
+            Write-WinToolLog -Message ("{0}: {1}." -f (Get-WinToolStepLabel -Step $step), (Get-WinToolWingetOutcomeText -Action (Get-WinToolWingetStepAction -Step $step) -Status $result.Status)) -Level "ok"
             if ($null -ne $run.Tally) { Add-WinToolPlanStepOutcome -Tally $run.Tally -Step $step -Outcome "already-had" }
         }
         else {
-            Write-WinToolLog -Message ((Get-WinToolText "msg.n-done") -f [string]$step.Label) -Level "ok"
+            Write-WinToolLog -Message ((Get-WinToolText "msg.n-done") -f (Get-WinToolStepLabel -Step $step)) -Level "ok"
             $bucket = "install"
             if ($null -ne $decision -and -not [string]::IsNullOrWhiteSpace([string]$decision.Outcome)) {
                 $bucket = [string]$decision.Outcome
@@ -862,11 +862,11 @@ function Complete-WinToolPlanStep {
         }
     }
     elseif (-not (Test-WinToolStepSuccess -Step $step -ExitCode $code)) {
-        Write-WinToolLog -Message ((Get-WinToolText "msg.n-exited-with-code-n") -f [string]$step.Label, $code) -Level "error"
+        Write-WinToolLog -Message ((Get-WinToolText "msg.n-exited-with-code-n") -f (Get-WinToolStepLabel -Step $step), $code) -Level "error"
         if ($null -ne $run.Tally) { Add-WinToolPlanStepOutcome -Tally $run.Tally -Step $step -Outcome "failed" }
     }
     else {
-        Write-WinToolLog -Message ((Get-WinToolText "msg.n-done") -f [string]$step.Label) -Level "ok"
+        Write-WinToolLog -Message ((Get-WinToolText "msg.n-done") -f (Get-WinToolStepLabel -Step $step)) -Level "ok"
         $bucket = "install"
         if ($null -ne $decision -and -not [string]::IsNullOrWhiteSpace([string]$decision.Outcome)) {
             $bucket = [string]$decision.Outcome
@@ -1143,7 +1143,7 @@ function Update-WinToolLogPump {
             Complete-WinToolTerminalCatalogOnline
         }
         elseif (([DateTime]::UtcNow - $catalogJob.Started).TotalSeconds -gt 25) {
-            $catalogJob.Job.Sync.Error = "Request timed out."
+            $catalogJob.Job.Sync.Error = Get-WinToolText "msg.request-timed-out"
             Complete-WinToolTerminalCatalogOnline
         }
     }

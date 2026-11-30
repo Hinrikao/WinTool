@@ -8,7 +8,7 @@
 .DESCRIPTION
     Runs on PowerShell 7 in STA. Builds the window, clicks through each tab,
     applies and undoes tweaks, optionally installs a small winget package,
-    toggles a safe Windows feature, walks all 14 locales, and fails on a UI
+    toggles a safe Windows feature, walks both locales (en, pt-BR), and fails on a UI
     exception or a dispatcher gap over 200 ms during UI automation.
 #>
 $ErrorActionPreference = "Stop"
@@ -246,6 +246,48 @@ function Get-WinToolFeatureEnglishLeftover {
         catch { $null = $_.Exception.Message }
     }
     return $leftover.ToArray()
+}
+
+function Get-WinToolFeatureEnglishText {
+    # Visible text that is exactly an English UI string whose Portuguese is
+    # different, so a pt-BR window still showing it has a mixed-language spot.
+    param($Root)
+    if ($null -eq $script:WinToolFeatureEnglishOnly) {
+        $map = @{}
+        $en = Get-Content -LiteralPath (Join-Path $script:WinToolRoot "data/i18n/en.json") -Raw -Encoding UTF8 | ConvertFrom-Json
+        foreach ($prop in $en.PSObject.Properties) {
+            $value = [string]$prop.Value
+            $pt = [string]$script:WinToolText[$prop.Name]
+            if ($value -match '[A-Za-z]{3}' -and -not [string]::IsNullOrEmpty($pt) -and $pt -ne $value) { $map[$value.Trim()] = $prop.Name }
+        }
+        $script:WinToolFeatureEnglishOnly = $map
+    }
+    $found = New-Object System.Collections.Generic.List[string]
+    $visit = New-Object System.Collections.Generic.Queue[object]
+    $visit.Enqueue($Root)
+    $seen = [System.Collections.Generic.HashSet[int]]::new()
+    while ($visit.Count -gt 0) {
+        $node = $visit.Dequeue()
+        if ($null -eq $node) { continue }
+        try { if (-not $seen.Add([int]$node.GetHashCode())) { continue } } catch { $null = $_.Exception.Message }
+        if ($node -is [System.Windows.UIElement] -and [string]$node.Visibility -ne "Visible") { continue }
+        foreach ($prop in @("Text", "Content", "Header", "ToolTip")) {
+            try {
+                $value = $node.$prop
+                if ($value -is [string] -and $script:WinToolFeatureEnglishOnly.ContainsKey($value.Trim())) {
+                    [void]$found.Add($value.Trim())
+                }
+            }
+            catch { $null = $_.Exception.Message }
+        }
+        try {
+            foreach ($child in [System.Windows.LogicalTreeHelper]::GetChildren($node)) {
+                if ($child -is [System.Windows.DependencyObject]) { $visit.Enqueue($child) }
+            }
+        }
+        catch { $null = $_.Exception.Message }
+    }
+    return $found.ToArray()
 }
 
 function Get-WinToolFeatureClippedName {
@@ -844,8 +886,8 @@ try {
     Switch-WinToolView -Name "Config"
     $box = Get-WinToolUi -Name "ConfigLanguage"
     $codes = @("en") + @($script:WinToolShippedLanguages | Where-Object { $_ -ne "en" })
-    if ($codes.Count -lt 14) {
-        Add-WinToolFeatureResult -Name "Config 14 locales" -Status "fail" -Detail ("Only " + $codes.Count + " shipped languages.")
+    if (($codes -join ",") -ne "en,pt-BR") {
+        Add-WinToolFeatureResult -Name "Config locales (en, pt-BR)" -Status "fail" -Detail ("Shipped: " + ($codes -join ", "))
     }
     $localeFail = New-Object System.Collections.Generic.List[string]
     foreach ($code in $codes) {
@@ -863,12 +905,38 @@ try {
         if ($leftover.Count -gt 0) {
             [void]$localeFail.Add($code + " leftover " + (($leftover | Select-Object -Unique | Select-Object -First 6) -join ", "))
         }
+        if ($code -eq "pt-BR") {
+            # Every page, with the sidebar, must be fully Portuguese.
+            $english = New-Object System.Collections.Generic.List[string]
+            $clippedPt = New-Object System.Collections.Generic.List[string]
+            foreach ($view in @("Home", "Install", "Tweaks", "Terminal", "Drivers", "Updates", "Fixes", "Features", "Config")) {
+                Switch-WinToolView -Name $view
+                $null = Wait-WinToolFeature -TimeoutMs 1500 -Until { $true }
+                foreach ($text in @(Get-WinToolFeatureEnglishText -Root $window)) { [void]$english.Add($view + ": " + $text) }
+                foreach ($name in @(Get-WinToolFeatureClippedName -Root $window)) { [void]$clippedPt.Add($view + ": " + $name) }
+            }
+            Switch-WinToolView -Name "Config"
+            $null = Wait-WinToolFeature -TimeoutMs 500 -Until { $true }
+            if ($english.Count -gt 0) {
+                Add-WinToolFeatureResult -Name "pt-BR window has no English text" -Status "fail" -Detail ((@($english | Select-Object -Unique) | Select-Object -First 25) -join " | ")
+            }
+            else {
+                Add-WinToolFeatureResult -Name "pt-BR window has no English text" -Status "pass" -Detail "All pages and the sidebar"
+            }
+            # Longer Portuguese labels must still fit.
+            if ($clippedPt.Count -gt 0) {
+                Add-WinToolFeatureResult -Name "pt-BR labels fit" -Status "fail" -Detail ((@($clippedPt | Select-Object -Unique) | Select-Object -First 20) -join " | ")
+            }
+            else {
+                Add-WinToolFeatureResult -Name "pt-BR labels fit" -Status "pass" -Detail "No clipped single-line label"
+            }
+        }
     }
     if ($localeFail.Count -gt 0) {
-        Add-WinToolFeatureResult -Name "Config language switch (14 locales)" -Status "fail" -Detail ($localeFail -join "; ")
+        Add-WinToolFeatureResult -Name "Config language switch (en, pt-BR)" -Status "fail" -Detail ($localeFail -join "; ")
     }
     else {
-        Add-WinToolFeatureResult -Name "Config language switch (14 locales)" -Status "pass" -Detail (($codes -join ", "))
+        Add-WinToolFeatureResult -Name "Config language switch (en, pt-BR)" -Status "pass" -Detail (($codes -join ", "))
     }
 
     $auto = $null

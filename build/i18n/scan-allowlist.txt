@@ -20,3 +20,11 @@ Installed apps: marked installed:
 Installed apps: update available: 
 # Brand names kept in English.
 Oh My Posh
+# Catalog validation labels (developer-facing, data errors only).
+Tweak '$id' apply
+Tweak '$id' undo
+# Plan step labels stay English in the plan and are shown through Get-WinToolStepLabel.
+src/Private/UpdateModes.ps1:Set Windows Update to: 
+# Sample git status text drawn in the terminal preview.
+ git s
+PowerShell

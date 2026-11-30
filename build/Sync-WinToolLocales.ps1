@@ -11,7 +11,7 @@
     AZURE_TRANSLATOR_REGION secrets to use Azure Translator instead.
 #>
 param(
-    [string]$Locales = "pt-BR,es,fr,de,it,ja,ko,zh-Hans,zh-Hant,pl,nl,ru,tr",
+    [string]$Locales = "pt-BR",
     [string]$Provider = $env:WINTOOL_I18N_PROVIDER,
     [switch]$Force,
     [switch]$EnsureModelOnly,

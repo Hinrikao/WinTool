@@ -174,16 +174,16 @@ Invoke-WinToolCompatStep -Name "Restore point in a background job" -Body {
 }
 
 Invoke-WinToolCompatStep -Name "Restore point script with a stand-in for WMI" -Body {
-    # Runners have no System Restore. A stand-in Invoke-CimMethod checks the
-    # calls and lets the rest of the script (registry handling) run for real.
+    # Runners have no System Restore. A stand-in for the privileged WMI call
+    # checks the calls and lets the rest of the script (registry handling)
+    # run for real.
     $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
-    $stub = 'param($Namespace, $ClassName, $MethodName, $Arguments) $global:WinToolCimCalls.Add(($ClassName + "." + $MethodName)); [pscustomobject]@{ ReturnValue = 0 }'
-    $state.Commands.Add([System.Management.Automation.Runspaces.SessionStateFunctionEntry]::new("Invoke-CimMethod", $stub))
     $runspace = [runspacefactory]::CreateRunspace($state)
     $runspace.Open()
     try {
         $calls = [System.Collections.Generic.List[string]]::new()
         $runspace.SessionStateProxy.SetVariable("WinToolCimCalls", $calls)
+        $runspace.SessionStateProxy.SetVariable("WinToolRestoreInvoke", 'param($Method, $Argument) $global:WinToolCimCalls.Add("SystemRestore." + $Method); 0')
         $sync = @{ Done = $false; Ok = $false; Error = $null }
         $powershell = [powershell]::Create()
         $powershell.Runspace = $runspace
@@ -194,6 +194,18 @@ Invoke-WinToolCompatStep -Name "Restore point script with a stand-in for WMI" -B
         if (($calls -join ",") -ne "SystemRestore.Enable,SystemRestore.CreateRestorePoint") { throw ("Unexpected WMI calls: " + ($calls -join ",")) }
     }
     finally { $runspace.Dispose() }
+}
+
+Invoke-WinToolCompatStep -Name "Restore point WMI connection enables privileges" -Body {
+    # SystemRestore.Enable returns 5 (access denied) unless the connection
+    # enables privileges, as Enable-ComputerRestore does in 5.1.
+    Add-Type -AssemblyName System.Management
+    $options = New-Object System.Management.ConnectionOptions
+    $options.EnablePrivileges = $true
+    $scope = New-Object System.Management.ManagementScope -ArgumentList "\\.\root\default", $options
+    $scope.Connect()
+    if (-not $scope.IsConnected) { throw "Could not connect to root\default with privileges enabled." }
+    if ((Get-WinToolRestorePointScript) -notmatch 'EnablePrivileges = \$true') { throw "The restore point script does not enable privileges." }
 }
 
 Invoke-WinToolCompatStep -Name "Every background job script resolves its commands" -Body {

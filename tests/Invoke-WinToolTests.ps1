@@ -2515,16 +2515,16 @@ Invoke-WinToolCase -Name "Locale detection follows the Windows display language 
         Test-WinToolExpectation -Condition ($ptPt -eq "pt-BR") -Message ("pt-PT should fall back to pt-BR, got " + $ptPt)
 
         $zh = Initialize-WinToolLocale -Language auto -UiCulture "zh-CN" -PreferredLanguages @() -Force
-        Test-WinToolExpectation -Condition ($zh -eq "zh-Hans") -Message ("zh-CN should map to zh-Hans, got " + $zh)
+        Test-WinToolExpectation -Condition ($zh -eq "en") -Message ("zh-CN is not shipped and should fall back to English, got " + $zh)
 
         $unknown = Initialize-WinToolLocale -Language auto -UiCulture "xx-YY" -PreferredLanguages @() -Force
         Test-WinToolExpectation -Condition ($unknown -eq "en") -Message ("Unknown cultures should fall back to English, got " + $unknown)
 
-        $preferred = Initialize-WinToolLocale -Language auto -UiCulture "xx-YY" -PreferredLanguages @("fr-FR") -Force
-        $available = @(Get-WinToolAvailableLanguage)
-        if ($available -contains "fr") {
-            Test-WinToolExpectation -Condition ($preferred -eq "fr") -Message ("A preferred language of fr-FR should resolve to fr, got " + $preferred)
-        }
+        $english = Initialize-WinToolLocale -Language auto -UiCulture "en-US" -PreferredLanguages @("pt-BR") -Force
+        Test-WinToolExpectation -Condition ($english -eq "en") -Message ("An English display language should stay English, got " + $english)
+
+        $shipped = (@(Get-WinToolAvailableLanguage) | Sort-Object) -join ","
+        Test-WinToolExpectation -Condition ($shipped -eq "en,pt-BR") -Message ("Only en and pt-BR ship, got " + $shipped)
 
         Initialize-WinToolLocale -Language "pt-BR" -Force | Out-Null
         $homeLabel = Get-WinToolText "ui.t.home.Text"

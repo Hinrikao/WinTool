@@ -27,11 +27,23 @@ INTERESTING = re.compile(
     r"Request-WinToolConfirmation|"
     r"\.(?:Text|Content|ToolTip|Header|Title)\s*=|"
     r"-Title\s+| -Message\s+|"
-    r"Add-WinToolDataError\s+-Errors)"
+    r"Add-WinToolDataError\s+-Errors|"
+    # Row and card fields that the views show as text.
+    r"\b(?:Status|StatusText|Detail|Summary|Badge|Caption|Hint|Subtitle|Tooltip|Label)\s*=\s*\"|"
+    r"-(?:Text|Status|Detail|Label|Caption)\s+\"|"
+    r"Set-WinToolStatus|Show-WinToolToast|Show-WinToolMessage)"
 )
+UI_PROP = re.compile(r"\.(?:Text|Content|ToolTip|Header|Title)\s*=\s*\"|-(?:Text|Content)\s+\"")
+ENGLISH_WORDS = {v.strip().rstrip(".") for v in EN.values() if re.fullmatch(r"[A-Z][A-Za-z]+\.{0,3}", v.strip())}
 DQ = re.compile(r'"(?:`[^\n]|[^"`])*"')
 
 ALLOW_LINE_RE = re.compile(r"^\s*(#|$)")
+SAME_PATH = ROOT / "build/i18n/same-as-english.txt"
+SAME_OK = {
+    line.strip()
+    for line in (SAME_PATH.read_text(encoding="utf-8").splitlines() if SAME_PATH.is_file() else [])
+    if line.strip() and not line.lstrip().startswith("#")
+}
 
 
 def load_allowlist() -> set[str]:
@@ -119,6 +131,10 @@ def main() -> int:
             for dm in DQ.finditer(line):
                 inner = dm.group(0)[1:-1]
                 inner = inner.replace("`n", " ").replace("`t", " ")
+                # A single English word put straight on a control is still UI text.
+                if UI_PROP.search(line) and inner.strip().rstrip(".") in ENGLISH_WORDS and inner not in allow:
+                    problems.append(f"{rel}:{number}: hard-coded English {inner!r}")
+                    continue
                 # Control names, resource keys, function names, and similar identifiers.
                 if re.fullmatch(r"[A-Za-z][A-Za-z0-9-]*", inner):
                     continue
@@ -135,7 +151,7 @@ def main() -> int:
                     continue
                 tag = f"{rel}:{number}:{inner}"
                 short = f"{rel}:{inner}"
-                if short in allow or tag in allow or inner in allow:
+                if short in allow or tag in allow or inner in allow or inner.strip() in allow:
                     continue
                 if inner in ENGLISH_VALUES or probe in ENGLISH_VALUES:
                     # Should have been wrapped in Get-WinToolText
@@ -155,9 +171,15 @@ def main() -> int:
         override_path = ROOT / "data/i18n/overrides" / loc.name
         if override_path.is_file():
             table.update(json.loads(override_path.read_text(encoding="utf-8")))
-        # New English keys not yet translated fall back to English.
-        for key, value in EN.items():
-            table.setdefault(key, value)
+        # Every English key needs a curated translation in each shipped locale.
+        missing = [key for key in EN if key not in table]
+        if missing:
+            problems.append(f"{loc.name}: missing {len(missing)} keys (e.g. {', '.join(missing[:5])})")
+        for key in missing:
+            table[key] = EN[key]
+        for key, value in table.items():
+            if key in EN and value == EN[key] and re.search(r"[A-Za-z]{2}", value) and key not in SAME_OK:
+                problems.append(f"{loc.name}:{key}: still English {value!r} (translate it, or list the key in build/i18n/same-as-english.txt)")
         for key, value in table.items():
             if key not in EN:
                 problems.append(f"{loc.name}: extra key {key}")
@@ -166,9 +188,16 @@ def main() -> int:
             loc_ph = re.findall(r"\{(\d+)\}", value)
             if en_ph != loc_ph:
                 problems.append(f"{loc.name}:{key}: placeholder mismatch {loc_ph} != {en_ph}")
-        missing = [key for key in EN if key not in table]
-        if missing:
-            problems.append(f"{loc.name}: missing {len(missing)} keys (e.g. {missing[0]})")
+
+    # Every literal key the code asks for must exist in English.
+    for path in sorted((ROOT / "src").rglob("*.ps1")):
+        rel = str(path.relative_to(ROOT)).replace("\\", "/")
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for key in GETTEXT.findall(line):
+                if "$" in key:
+                    continue
+                if key not in EN and not any(key + suffix in EN for suffix in (".one", ".many", ".zero")):
+                    problems.append(f"{rel}:{number}: text key {key!r} is not in data/i18n/en.json")
 
     if problems:
         print(f"{len(problems)} i18n issue(s):")

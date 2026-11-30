@@ -769,11 +769,12 @@ finally { $sync.Done = $true }
 param($sync)
 # Samples memory, the Windows drive and processor load for the Home cards.
 $letter = ([string]$env:SystemDrive).TrimEnd(':')
+$first = $true
 while (-not $sync.Stop) {
     if (-not $sync.Paused) {
         $sample = @{ Time = Get-Date; MemoryUsed = -1.0; MemoryTotal = -1.0; DiskFree = -1.0; DiskTotal = -1.0; DiskBusy = -1.0; Cpu = -1.0 }
         try {
-            $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+            $os = Get-CimInstance -ClassName Win32_OperatingSystem -OperationTimeoutSec 10 -ErrorAction Stop
             $sample.MemoryTotal = [double]$os.TotalVisibleMemorySize * 1KB
             $sample.MemoryUsed = ([double]$os.TotalVisibleMemorySize - [double]$os.FreePhysicalMemory) * 1KB
         } catch { $null = $_ }
@@ -782,8 +783,17 @@ while (-not $sync.Stop) {
             $sample.DiskFree = [double]$drive.AvailableFreeSpace
             $sample.DiskTotal = [double]$drive.TotalSize
         } catch { $null = $_ }
-        try { $sample.DiskBusy = [Math]::Min(100.0, [double](Get-CimInstance -ClassName Win32_PerfFormattedData_PerfDisk_PhysicalDisk -Filter "Name='_Total'" -ErrorAction Stop).PercentDiskTime) } catch { $null = $_ }
-        try { $sample.Cpu = [double](Get-CimInstance -ClassName Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -ErrorAction Stop).PercentProcessorTime } catch { $null = $_ }
+        if ($first) {
+            # The perf-counter classes below can take many seconds on the first
+            # query after boot (WMI rebuilds its counter cache). Memory and the
+            # Windows drive show right away instead of waiting on them.
+            $first = $false
+            $early = @{} + $sample
+            $early.Partial = $true
+            $sync.Queue.Enqueue([pscustomobject]$early)
+        }
+        try { $sample.DiskBusy = [Math]::Min(100.0, [double](Get-CimInstance -ClassName Win32_PerfFormattedData_PerfDisk_PhysicalDisk -Filter "Name='_Total'" -OperationTimeoutSec 5 -ErrorAction Stop).PercentDiskTime) } catch { $null = $_ }
+        try { $sample.Cpu = [double](Get-CimInstance -ClassName Win32_PerfFormattedData_PerfOS_Processor -Filter "Name='_Total'" -OperationTimeoutSec 5 -ErrorAction Stop).PercentProcessorTime } catch { $null = $_ }
         $sync.Queue.Enqueue([pscustomobject]$sample)
     }
     Start-Sleep -Milliseconds 2500

@@ -34,7 +34,7 @@ function Initialize-WinToolFeatureView {
         $pill.CornerRadius = [System.Windows.CornerRadius]::new(14)
         $pill.VerticalAlignment = "Center"
         $pill.SetResourceReference([System.Windows.Controls.Border]::BackgroundProperty, "BrushNavHover")
-        $state = New-WinToolText -Text "Checking..." -Brush "BrushMuted"
+        $state = New-WinToolText -Text (Get-WinToolText "msg.checking-ellipsis") -Brush "BrushMuted"
         $state.Width = 160
         $state.TextAlignment = "Center"
         $state.HorizontalAlignment = "Center"

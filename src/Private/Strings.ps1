@@ -5,10 +5,10 @@
 # English source of truth: data/i18n/en.json. Generated locales are overlaid
 # at startup. Callers use Get-WinToolText / Get-WinToolCountText.
 
-$script:WinToolShippedLanguages = @(
-    "en", "pt-BR", "es", "fr", "de", "it", "ja", "ko",
-    "zh-Hans", "zh-Hant", "pl", "nl", "ru", "tr"
-)
+# The UI follows the Windows display language: Portuguese Windows gets
+# pt-BR, every other language gets English. No other locale ships, so a
+# screen never mixes a partial translation with English.
+$script:WinToolShippedLanguages = @("en", "pt-BR")
 
 
 # Display-language tags that should resolve to a shipped locale before the
@@ -249,21 +249,8 @@ function Resolve-WinToolLanguage {
             }
         }
     }
-    else {
-        try {
-            if (Get-Command -Name Get-WinUserLanguageList -ErrorAction SilentlyContinue) {
-                foreach ($item in @(Get-WinUserLanguageList)) {
-                    $name = [string]$item.LanguageTag
-                    if (-not [string]::IsNullOrWhiteSpace($name)) {
-                        $candidates.Add($name) | Out-Null
-                    }
-                }
-            }
-        }
-        catch {
-            $null = $_.Exception.Message
-        }
-    }
+    # Only the Windows display language decides; the keyboard and input
+    # language list does not, so an English Windows stays English.
 
     foreach ($tag in $candidates) {
         $matched = ConvertTo-WinToolShippedLanguage -Tag $tag
@@ -555,7 +542,9 @@ function Set-WinToolXamlText {
         elseif ($script:WinToolXamlTextSkipViews -and -not [string]::IsNullOrWhiteSpace($elementName) -and $script:WinToolXamlTextSkipViews.Contains($elementName)) {
             $skipChildren = $true
         }
-        elseif ($SkipCollapsed -and $node -is [System.Windows.UIElement] -and $node.Visibility -eq [System.Windows.Visibility]::Collapsed) {
+        elseif ($SkipCollapsed -and -not [object]::ReferenceEquals($node, $Root) -and $node -is [System.Windows.UIElement] -and $node.Visibility -eq [System.Windows.Visibility]::Collapsed) {
+            # The root is never skipped: a Window stays Collapsed until it is
+            # shown, and skipping it left the whole sidebar in English.
             $skipChildren = $true
         }
         if (-not $skipChildren) {

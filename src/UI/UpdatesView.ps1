@@ -16,7 +16,7 @@ function Initialize-WinToolUpdateView {
         }
         $lines.Add($text)
     }
-    $summary = "Windows did not report a graphics adapter."
+    $summary = Get-WinToolText "msg.windows-did-not-report-a-graphics-adapter"
     if ($lines.Count -gt 0) {
         $summary = $lines -join [Environment]::NewLine
     }
@@ -26,7 +26,7 @@ function Initialize-WinToolUpdateView {
     $panel.Children.Clear()
     foreach ($vendor in @(Get-WinToolNote -Object $catalog -Name "vendors" -Default @())) {
         $button = New-Object System.Windows.Controls.Button
-        $button.Content = [string]$vendor.name + " downloads"
+        $button.Content = Get-WinToolText "msg.n-downloads" ([string]$vendor.name)
         $button.Style = $script:WinToolWindow.FindResource("SecondaryButton")
         $button.Margin = [System.Windows.Thickness]::new(0, 0, 8, 8)
         $button.Tag = [string]$vendor.url
@@ -221,7 +221,7 @@ function Sync-WinToolUpdateMode {
         $snapshot = Get-WinToolUpdateModeSnapshot
         $current = Resolve-WinToolUpdateMode -Values $snapshot.Values -Services $snapshot.Services
     }
-    $label = "Custom (policies set outside WinTool)"
+    $label = Get-WinToolText "msg.custom-policies-set-outside-wintool"
     $mode = Find-WinToolUpdateMode -Id $current
     if ($null -ne $mode) {
         $label = [string]$mode.name
@@ -250,9 +250,9 @@ function Invoke-WinToolUpdateModeClick {
         Write-WinToolLog -Message (Get-WinToolText "msg.pick-an-update-mode-first") -Level "warn"
         return
     }
-    $message = "Set Windows Update to: {0}?`n`n{1}" -f [string]$mode.name, [string]$mode.description
+    $message = (Get-WinToolText "msg.set-windows-update-to-n-n") -f [string]$mode.name, [string]$mode.description
     if ($ModeId -eq "disabled") {
-        $message += "`n`nThis is not recommended. Use Back to default to undo it."
+        $message += "`n`n" + (Get-WinToolText "msg.this-is-not-recommended-use-back-to-default")
     }
     $ok = Request-WinToolConfirmation -Message $message -Title (Get-WinToolText "ui.t.update-mode.Text")
     if (-not $ok) {

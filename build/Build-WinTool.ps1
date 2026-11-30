@@ -294,7 +294,7 @@ foreach ($name in $payloads.Keys) {
     [void]$builder.AppendLine($encoded)
     [void]$builder.AppendLine("'@")
 }
-$localeCodes = @("en", "pt-BR", "es", "fr", "de", "it", "ja", "ko", "zh-Hans", "zh-Hant", "pl", "nl", "ru", "tr")
+$localeCodes = @("en", "pt-BR")
 foreach ($localeCode in $localeCodes) {
     $localeJson = Get-BuildLocaleJson -Code $localeCode
     if ([string]::IsNullOrWhiteSpace($localeJson)) { continue }

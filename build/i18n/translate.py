@@ -449,7 +449,7 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--locales",
-        default="pt-BR,es,fr,de,it,ja,ko,zh-Hans,zh-Hant,pl,nl,ru,tr",
+        default="pt-BR",
         help="Comma-separated target locales",
     )
     parser.add_argument("--provider", default=os.environ.get("WINTOOL_I18N_PROVIDER", "ctranslate2"))

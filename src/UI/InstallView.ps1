@@ -15,9 +15,9 @@ function Initialize-WinToolInstallView {
     $filters = Get-WinToolUi -Name "AppFilters"
     $filters.Children.Clear()
     $chips = New-Object System.Collections.Generic.List[object]
-    $chips.Add([pscustomobject]@{ Tag = "all"; Text = "All" })
-    $chips.Add([pscustomobject]@{ Tag = "installed"; Text = "Installed (0)" })
-    $chips.Add([pscustomobject]@{ Tag = "updates"; Text = "Updates (0)" })
+    $chips.Add([pscustomobject]@{ Tag = "all"; Text = (Get-WinToolText "activity.filter.all") })
+    $chips.Add([pscustomobject]@{ Tag = "installed"; Text = (Get-WinToolText "msg.installed-n" 0) })
+    $chips.Add([pscustomobject]@{ Tag = "updates"; Text = (Get-WinToolText "msg.updates-n" 0) })
 
     $first = $true
     foreach ($category in @(Get-WinToolNote -Object $catalog -Name "categories" -Default @())) {
@@ -400,10 +400,10 @@ function New-WinToolAppRow {
     $buttons.ColumnDefinitions.Add((New-WinToolColumn))
     $primarySlot = New-Object System.Windows.Controls.Grid
     [System.Windows.Controls.Grid]::SetColumn($primarySlot, 0)
-    $installButton = New-WinToolCardButton -Text "Install" -Glyph ([string][char]0xE896) -Kind "primary"
-    $updateButton = New-WinToolCardButton -Text "Update" -Glyph ([string][char]0xE72C) -Kind "warn"
-    $openButton = New-WinToolCardButton -Text "Open" -Kind "neutral"
-    $uninstallButton = New-WinToolCardButton -Text "Uninstall" -Kind "danger"
+    $installButton = New-WinToolCardButton -Text (Get-WinToolText "button.install") -Glyph ([string][char]0xE896) -Kind "primary"
+    $updateButton = New-WinToolCardButton -Text (Get-WinToolText "button.update") -Glyph ([string][char]0xE72C) -Kind "warn"
+    $openButton = New-WinToolCardButton -Text (Get-WinToolText "button.open") -Kind "neutral"
+    $uninstallButton = New-WinToolCardButton -Text (Get-WinToolText "button.uninstall") -Kind "danger"
     foreach ($button in @($installButton, $updateButton, $openButton)) {
         $button.Margin = [System.Windows.Thickness]::new(0)
         $button.HorizontalAlignment = "Stretch"
@@ -609,16 +609,16 @@ function Invoke-WinToolAppCardAction {
         }
     }
     $button = $Row.InstallButton
-    $busyText = "Installing" + [char]0x2026
-    $verb = "Install"
-    if ($Action -eq "upgrade") { $button = $Row.UpdateButton; $busyText = "Updating" + [char]0x2026; $verb = "Update" }
-    if ($Action -eq "uninstall") { $button = $Row.UninstallButton; $busyText = "Removing" + [char]0x2026; $verb = "Uninstall" }
+    $busyText = (Get-WinToolText "msg.installing") + [char]0x2026
+    $verb = Get-WinToolText "button.install"
+    if ($Action -eq "upgrade") { $button = $Row.UpdateButton; $busyText = (Get-WinToolText "msg.updating") + [char]0x2026; $verb = Get-WinToolText "button.update" }
+    if ($Action -eq "uninstall") { $button = $Row.UninstallButton; $busyText = (Get-WinToolText "msg.removing") + [char]0x2026; $verb = Get-WinToolText "button.uninstall" }
     $steps = @(Get-WinToolAppPlan -App @($Row) -Action $Action)
     $Row.Pending = $true
     $script:WinToolState.AppCardAction = [pscustomobject]@{ Row = $Row; Button = $button }
     Set-WinToolCardButtonText -Button $button -Text $busyText
     Write-WinToolLog -Message ("{0}: {1} ({2})." -f $verb, [string]$Row.Name, [string]$Row.WingetId) -Level "info"
-    Invoke-WinToolPlanAsync -Step $steps -DoneMessage ("{0} {1} finished." -f $verb, [string]$Row.Name) -AfterDone "Complete-WinToolAppCardAction"
+    Invoke-WinToolPlanAsync -Step $steps -DoneMessage ((Get-WinToolText "msg.n-n-finished") -f $verb, [string]$Row.Name) -AfterDone "Complete-WinToolAppCardAction"
     $button.IsEnabled = $false
 }
 
@@ -626,7 +626,7 @@ function Complete-WinToolAppCardAction {
     # The card keeps a "Checking" label until the installed-app check is back.
     $action = $script:WinToolState.AppCardAction
     if ($null -ne $action) {
-        Set-WinToolCardButtonText -Button $action.Button -Text ("Checking" + [char]0x2026)
+        Set-WinToolCardButtonText -Button $action.Button -Text ((Get-WinToolText "msg.checking") + [char]0x2026)
         $action.Button.IsEnabled = $false
     }
     Start-WinToolAppDetection
@@ -642,9 +642,9 @@ function Clear-WinToolAppCardAction {
         return
     }
     $action.Row.Pending = $false
-    Set-WinToolCardButtonText -Button $action.Row.InstallButton -Text "Install" -Glyph ([string][char]0xE896)
-    Set-WinToolCardButtonText -Button $action.Row.UpdateButton -Text "Update" -Glyph ([string][char]0xE72C)
-    Set-WinToolCardButtonText -Button $action.Row.UninstallButton -Text "Uninstall"
+    Set-WinToolCardButtonText -Button $action.Row.InstallButton -Text (Get-WinToolText "button.install") -Glyph ([string][char]0xE896)
+    Set-WinToolCardButtonText -Button $action.Row.UpdateButton -Text (Get-WinToolText "button.update") -Glyph ([string][char]0xE72C)
+    Set-WinToolCardButtonText -Button $action.Row.UninstallButton -Text (Get-WinToolText "button.uninstall")
     $action.Button.IsEnabled = (-not $script:WinToolState.Busy)
     Sync-WinToolAppBadge -Row $action.Row
 }
@@ -673,7 +673,7 @@ function Start-WinToolAppDetection {
         return
     }
     $candidates = @()
-    Set-WinToolAppStatus -Text "Checking installed apps..."
+    Set-WinToolAppStatus -Text (Get-WinToolText "msg.checking-installed-apps")
     $exportPath = Join-Path ([System.IO.Path]::GetTempPath()) ("WinTool-installed-" + [guid]::NewGuid().ToString("N") + ".json")
     # The worker receives plain catalog data, never WPF controls.
     $catalog = @($script:WinToolState.AppRows | Select-Object WingetId, Name, DetectNames)
@@ -694,7 +694,7 @@ function Test-WinToolAppDetectionTimeout {
     Write-WinToolDetectionLog -Job $job
     Stop-WinToolThread -Job $job
     $script:WinToolState.DetectJob = $null
-    Set-WinToolAppStatus -Text "Checking installed apps took too long. Press Refresh to try again."
+    Set-WinToolAppStatus -Text (Get-WinToolText "msg.checking-installed-apps-took-too-long")
     Clear-WinToolAppCardAction
     Write-WinToolLog -Message ((Get-WinToolText "msg.installed-apps-winget-did-not-finish-in-n-seconds-so-the") -f $script:WinToolDetectTimeoutSeconds) -Level "warn" -Diagnostic
 }
@@ -725,7 +725,7 @@ function Complete-WinToolAppDetection {
         $script:WinToolState.AppStartApps = [string[]]$job.Sync.StartApps
     }
     if (-not $ok) {
-        Set-WinToolAppStatus -Text "Could not check installed apps. See the log."
+        Set-WinToolAppStatus -Text (Get-WinToolText "msg.could-not-check-installed-apps-see-the-log")
         Clear-WinToolAppCardAction
         Write-WinToolLog -Message ((Get-WinToolText "msg.could-not-check-installed-apps-n") -f $errorMessage) -Level "warn" -Diagnostic
         return
@@ -764,7 +764,7 @@ function Complete-WinToolAppDetection {
         Write-WinToolLog -Message ("Installed apps: update available: " + (@($counts.UpdateIds) -join ", ")) -Level "info" -Diagnostic
     }
     if ($counts.Installed -eq 0 -and $installedIds.Count -eq 0 -and [string]::IsNullOrWhiteSpace($listText)) {
-        Set-WinToolAppStatus -Text "winget returned nothing. See the log."
+        Set-WinToolAppStatus -Text (Get-WinToolText "msg.winget-returned-nothing-see-the-log")
     }
 }
 
@@ -840,7 +840,7 @@ function Set-WinToolAppState {
         if ($row.UpdateAvailable) { $updateCount++; $updateIds.Add([string]$row.WingetId) }
     }
     $script:WinToolState.AppsDetected = $true
-    Set-WinToolAppStatus -Text ("{0} installed, {1} with an update." -f $installedCount, $updateCount) -Show $false
+    Set-WinToolAppStatus -Text ((Get-WinToolText "msg.n-installed-n-with-an-update") -f $installedCount, $updateCount) -Show $false
     Clear-WinToolAppCardAction
     if ($countsChanged) {
         Update-WinToolAppChip
@@ -876,9 +876,9 @@ function Invoke-WinToolAppAction {
         Write-WinToolLog -Message (Get-WinToolText "msg.select-at-least-one-app-first") -Level "warn"
         return
     }
-    $verb = "Update"
+    $verb = Get-WinToolText "button.update"
     if ($Action -eq "uninstall") {
-        $verb = "Uninstall"
+        $verb = Get-WinToolText "button.uninstall"
     }
     $names = @($apps | Select-Object -First 8 | ForEach-Object { [string]$_.Name }) -join ", "
     if ($apps.Count -gt 8) {
@@ -889,7 +889,7 @@ function Invoke-WinToolAppAction {
         return
     }
     $steps = @(Get-WinToolAppPlan -App $apps -Action $Action)
-    Invoke-WinToolPlanAsync -Step $steps -DoneMessage ("{0} finished." -f $verb) -AfterDone "Start-WinToolAppDetection"
+    Invoke-WinToolPlanAsync -Step $steps -DoneMessage ((Get-WinToolText "msg.n-finished") -f $verb) -AfterDone "Start-WinToolAppDetection"
 }
 
 function Invoke-WinToolUpgradeAllClick {
@@ -1024,5 +1024,5 @@ function Invoke-WinToolInstallClick {
         return
     }
     $steps = @(Get-WinToolAppPlan -App $pending)
-    Invoke-WinToolPlanAsync -Step $steps -DoneMessage "App install finished. Open a new terminal if a command is not on PATH yet." -AfterDone "Start-WinToolAppDetection"
+    Invoke-WinToolPlanAsync -Step $steps -DoneMessage (Get-WinToolText "msg.app-install-finished-open-a-new-terminal") -AfterDone "Start-WinToolAppDetection"
 }

@@ -1745,13 +1745,13 @@ function Get-WinToolFontInstallStep {
         if ([string]::IsNullOrWhiteSpace($release)) {
             $release = [string](Get-WinToolNote -Object (Get-WinToolFontDocument) -Name "nerdFontsRelease" -Default "v3.5.1")
         }
-        return @([pscustomobject]@{ Type = "font-download"; Label = ("Download " + $name); Release = $release; Asset = $asset; Face = [string]$Font.face; FontId = [string]$Font.id })
+        return @([pscustomobject]@{ Type = "font-download"; Label = ("Download " + $name); Name = $name; Release = $release; Asset = $asset; Face = [string]$Font.face; FontId = [string]$Font.id })
     }
     if ($null -ne $github) {
-        return @([pscustomobject]@{ Type = "font-download"; Label = ("Download " + $name); Repo = [string]$github.repo; AssetPattern = [string]$github.asset; Files = @($github.files); Face = [string]$Font.face; FontId = [string]$Font.id })
+        return @([pscustomobject]@{ Type = "font-download"; Label = ("Download " + $name); Name = $name; Repo = [string]$github.repo; AssetPattern = [string]$github.asset; Files = @($github.files); Face = [string]$Font.face; FontId = [string]$Font.id })
     }
     if (-not [string]::IsNullOrWhiteSpace($wingetId)) {
-        return @([pscustomobject]@{ Type = "winget"; Label = ("Install " + $name); WingetId = $wingetId; Scope = "" })
+        return @([pscustomobject]@{ Type = "winget"; Label = ("Install " + $name); Name = $name; WingetId = $wingetId; Scope = "" })
     }
     return @()
 }
@@ -1898,24 +1898,24 @@ function Get-WinToolTerminalSummary {
     foreach ($chip in $chips) {
         $kind = [string]$chip.Kind
         if ($kind -eq "add") {
-            $lines.Add("Install " + [string]$chip.Text)
+            $lines.Add((Get-WinToolText "msg.summary-install-n" ([string]$chip.Text)))
         }
         elseif ($kind -eq "have") {
-            $lines.Add("Already installed: " + [string]$chip.Text)
+            $lines.Add((Get-WinToolText "msg.summary-already-installed-n" ([string]$chip.Text)))
         }
         elseif ($kind -eq "set") {
-            $lines.Add("Already set: " + [string]$chip.Text)
+            $lines.Add((Get-WinToolText "msg.summary-already-set-n" ([string]$chip.Text)))
         }
         elseif ($kind -eq "update") {
-            $lines.Add("Update " + [string]$chip.Text)
+            $lines.Add((Get-WinToolText "msg.summary-update-n" ([string]$chip.Text)))
         }
         else {
-            $lines.Add("Change " + [string]$chip.Text)
+            $lines.Add((Get-WinToolText "msg.summary-change-n" ([string]$chip.Text)))
         }
     }
     if ($lines.Count -eq 0) {
         foreach ($step in $plan) {
-            $lines.Add([string]$step.Label)
+            $lines.Add((Get-WinToolStepLabel -Step $step))
         }
     }
     return $lines.ToArray()
@@ -1992,7 +1992,7 @@ function Get-WinToolTerminalPlan {
     [void]$steps.Add([pscustomobject]@{ Type = "winget"; Label = (Get-WinToolText "msg.install-powershell-7"); WingetId = [string]$components.powerShell; Scope = "" })
     $promptWinget = [string](Get-WinToolNote -Object $prompt -Name "wingetId" -Default "")
     if (-not [string]::IsNullOrWhiteSpace($promptWinget)) {
-        [void]$steps.Add([pscustomobject]@{ Type = "winget"; Label = ("Install " + [string]$prompt.name); WingetId = $promptWinget; Scope = "" })
+        [void]$steps.Add([pscustomobject]@{ Type = "winget"; Label = ("Install " + [string]$prompt.name); Name = [string]$prompt.name; WingetId = $promptWinget; Scope = "" })
     }
     foreach ($fontStep in @(Get-WinToolFontInstallStep -Font $font)) {
         [void]$steps.Add($fontStep)
@@ -2022,7 +2022,7 @@ function Get-WinToolTerminalPlan {
         elseif ($extraId -eq "zoxide") { $enabled = [bool]$zoxide }
         elseif ($extraId -eq "fzf") { $enabled = [bool]$fzf }
         if ($enabled -and [string]$extra.kind -eq "winget") {
-            [void]$steps.Add([pscustomobject]@{ Type = "winget"; Label = ("Install " + [string]$extra.name); WingetId = [string]$extra.wingetId; Scope = "" })
+            [void]$steps.Add([pscustomobject]@{ Type = "winget"; Label = ("Install " + [string]$extra.name); Name = [string]$extra.name; WingetId = [string]$extra.wingetId; Scope = "" })
         }
     }
     if ([bool]$icons) {
@@ -2440,7 +2440,7 @@ function Get-WinToolThemeTitle {
     foreach ($prompt in @(Get-WinToolNote -Object (Get-WinToolTerminalCatalog) -Name "prompts" -Default @())) {
         if ([string]$prompt.id -eq $PromptId) { $name = [string]$prompt.name; break }
     }
-    return [pscustomobject]@{ Title = ($name + " style"); Hint = "Search styles"; Noun = "styles" }
+    return [pscustomobject]@{ Title = (Get-WinToolText "msg.n-style" $name); Hint = (Get-WinToolText "msg.search-styles"); Noun = "styles" }
 }
 
 function Test-WinToolNerdGlyph {
@@ -2593,13 +2593,13 @@ function Get-WinToolSummaryChip {
         }
         switch ($type) {
             "winget" {
-                $name = ($label -replace '^Install ', '')
+                $name = [string](Get-WinToolNote -Object $item -Name "Name" -Default ($label -replace '^Install ', ''))
                 if ($null -ne $decision -and [string]$decision.Outcome -eq "already-had") { & $add "have" $name }
                 elseif ($null -ne $decision -and [string]$decision.Outcome -eq "update") { & $add "update" $name }
                 else { & $add "add" $name }
             }
             "font-download" {
-                $name = ($label -replace '^Download ', '')
+                $name = [string](Get-WinToolNote -Object $item -Name "Name" -Default ($label -replace '^Download ', ''))
                 if ($null -ne $decision -and [string]$decision.Outcome -eq "already-had") { & $add "have" $name }
                 else { & $add "add" $name }
             }
@@ -2613,7 +2613,7 @@ function Get-WinToolSummaryChip {
                     else { & $add "add" $name }
                 }
                 elseif ($label -match '^Update (.+?) for ') {
-                    $name = $Matches[1] + " predictions"
+                    $name = Get-WinToolText "msg.n-predictions" $Matches[1]
                     if ($null -ne $decision -and [string]$decision.Outcome -eq "already-had") { & $add "have" $name }
                     elseif ($null -ne $decision -and [string]$decision.Outcome -eq "update") { & $add "update" $name }
                     else { & $add "change" $name }
@@ -2621,40 +2621,41 @@ function Get-WinToolSummaryChip {
                 else { & $add "change" $label }
             }
             "font" {
-                $text = "Terminal font"
-                if ($null -ne $item.PSObject.Properties["Size"] -and [int]$item.Size -ne 12) { $text += " " + [int]$item.Size + " pt" }
+                $text = Get-WinToolText "msg.terminal-font"
+                if ($null -ne $item.PSObject.Properties["Size"] -and [int]$item.Size -ne 12) { $text = Get-WinToolText "msg.terminal-font-n-pt" ([int]$item.Size) }
                 if ($null -ne $need -and -not [bool]$need.font) { & $add "set" $text }
                 else { & $add "change" $text }
             }
             "ligatures" {
-                if ($null -ne $need -and -not [bool]$need.ligatures) { & $add "set" "Font ligatures on" }
-                else { & $add "change" "Font ligatures on" }
+                if ($null -ne $need -and -not [bool]$need.ligatures) { & $add "set" (Get-WinToolText "msg.font-ligatures-on") }
+                else { & $add "change" (Get-WinToolText "msg.font-ligatures-on") }
             }
             "banner" {
-                if ([bool](Get-WinToolNote -Object $item -Name "Undo" -Default $false)) { $text = "Startup banner shown" }
-                else { $text = "Startup banner hidden" }
+                if ([bool](Get-WinToolNote -Object $item -Name "Undo" -Default $false)) { $text = Get-WinToolText "msg.startup-banner-shown" }
+                else { $text = Get-WinToolText "msg.startup-banner-hidden" }
                 if ($null -ne $need -and -not [bool]$need.banner) { & $add "set" $text }
                 else { & $add "change" $text }
             }
             "scheme" {
-                $text = ($label -replace '^Set the Windows Terminal color scheme to ', 'Scheme ')
+                $text = Get-WinToolText "msg.scheme-n" ($label -replace '^Set the Windows Terminal color scheme to ', '')
                 if ($null -ne $need -and -not [bool]$need.scheme) { & $add "set" $text }
                 else { & $add "change" $text }
             }
-            "starship-preset" { & $add "change" ("Starship preset " + [string]$item.Preset) }
+            "starship-preset" { & $add "change" (Get-WinToolText "msg.starship-preset-n" ([string]$item.Preset)) }
             "profile" {
-                if ($null -ne $need -and -not [bool]$need.profile) { & $add "set" "PowerShell `$PROFILE" }
-                else { & $add "change" "PowerShell `$PROFILE" }
+                if ($null -ne $need -and -not [bool]$need.profile) { & $add "set" (Get-WinToolText "msg.powershell-profile-name") }
+                else { & $add "change" (Get-WinToolText "msg.powershell-profile-name") }
             }
             "wsl-shell" {
                 $text = $label -replace '^Install ', ''
                 $style = ""
                 if ($text -match '^(.*) \((.+) style\)$') { $text = $Matches[1]; $style = $Matches[2] }
+                $text = (Get-WinToolStepLabel -Step ("Install " + $text)) -replace '^(Install|Instalar) ', ''
                 & $add "add" $text
-                if (-not [string]::IsNullOrWhiteSpace($style)) { & $add "change" ($style + " style") }
+                if (-not [string]::IsNullOrWhiteSpace($style)) { & $add "change" (Get-WinToolText "msg.n-style" $style) }
             }
-            "wsl-profile" { & $add "change" ("Font in the " + [string]$item.Distro + " profile") }
-            default { & $add "change" $label }
+            "wsl-profile" { & $add "change" (Get-WinToolText "msg.font-in-the-n-profile" ([string]$item.Distro)) }
+            default { & $add "change" (Get-WinToolStepLabel -Step $item) }
         }
     }
     return $chips.ToArray()

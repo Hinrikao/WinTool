@@ -139,7 +139,7 @@ function New-WinToolHomeRow {
 
     $button = New-Object System.Windows.Controls.Button
     $button.Style = $script:WinToolWindow.FindResource("HomeRowButton")
-    $button.Content = "Fix"
+    $button.Content = (Get-WinToolText "button.fix")
     $button.VerticalAlignment = "Center"
     $button.IsEnabled = $false
     [System.Windows.Controls.Grid]::SetColumn($button, 4)
@@ -537,6 +537,11 @@ function Add-WinToolHomeSample {
     param([Parameter(Mandatory = $true)]$Sample)
     $hs = $script:WinToolState.Home
     $hs.LastSample = $Sample
+    if ($null -ne $Sample.PSObject.Properties["Partial"] -and [bool]$Sample.Partial) {
+        # The first quick reading fills the cards; the sparklines wait for a full one.
+        Update-WinToolHomeCard
+        return
+    }
     if ([double]$Sample.MemoryTotal -gt 0) {
         Add-WinToolHomeSparkPoint -Mini $hs.Minis["memory"] -Value (100 * [double]$Sample.MemoryUsed / [double]$Sample.MemoryTotal)
     }
@@ -1006,7 +1011,7 @@ function Start-WinToolHomeClean {
     $hs.Phase = "fixing"
     $hs.Pending["junk"] = $true
     $hs.Results.Remove("junk")
-    Set-WinToolHomeRow -Row $hs.Rows["junk"] -Status "busy" -Text ("Cleaning" + (Get-WinToolHomeEllipsis)) -Action "off"
+    Set-WinToolHomeRow -Row $hs.Rows["junk"] -Status "busy" -Text ((Get-WinToolText "msg.cleaning") + (Get-WinToolHomeEllipsis)) -Action "off"
     Sync-WinToolHomeHeader
     Write-WinToolLog -Message (Get-WinToolText "msg.junk-files-cleaning-temporary-files-the-recycle-bin-and-") -Level "info"
     if ($script:WinToolHomeNoJobs) { return }
@@ -1025,7 +1030,7 @@ function Start-WinToolHomeTweakFix {
             Start-WinToolTweakStateRead
             $hs.Phase = "fixing"
             $hs.Pending["tweaks"] = $true
-            Set-WinToolHomeRow -Row $hs.Rows["tweaks"] -Status "busy" -Text ("Applying" + (Get-WinToolHomeEllipsis)) -Action "off"
+            Set-WinToolHomeRow -Row $hs.Rows["tweaks"] -Status "busy" -Text ((Get-WinToolText "msg.applying") + (Get-WinToolHomeEllipsis)) -Action "off"
             Sync-WinToolHomeHeader
             return $true
         }
@@ -1033,7 +1038,7 @@ function Start-WinToolHomeTweakFix {
     }
     $ids = @(Get-WinToolPresetTweak -Catalog (Get-WinToolTweakCatalog) -PresetId "recommended" | ForEach-Object { [string]$_.id })
     $script:WinToolState.TweakRequestStarted = $false
-    Request-WinToolTweakOn -Id $ids -Label "the Recommended preset" -NoConfirm:$NoConfirm
+    Request-WinToolTweakOn -Id $ids -Label (Get-WinToolText "msg.the-recommended-preset") -NoConfirm:$NoConfirm
     if (-not $script:WinToolState.TweakRequestStarted) {
         $wanted = @{}
         foreach ($id in $ids) { $wanted[$id] = $true }
@@ -1047,7 +1052,7 @@ function Start-WinToolHomeTweakFix {
     $hs.WaitTweaks = $true
     $hs.Pending["tweaks"] = $true
     $hs.Results.Remove("tweaks")
-    Set-WinToolHomeRow -Row $hs.Rows["tweaks"] -Status "busy" -Text ("Applying" + (Get-WinToolHomeEllipsis)) -Action "off"
+    Set-WinToolHomeRow -Row $hs.Rows["tweaks"] -Status "busy" -Text ((Get-WinToolText "msg.applying") + (Get-WinToolHomeEllipsis)) -Action "off"
     Sync-WinToolHomeHeader
     return $true
 }
@@ -1055,7 +1060,7 @@ function Start-WinToolHomeTweakFix {
 function Get-WinToolHomeJunkPrompt {
     $result = $script:WinToolState.Home.Results["junk"]
     $lines = @($result.Detail | ForEach-Object { "- " + $_ })
-    return ("Delete {0} of junk files?`n`n{1}`n`nTemporary files from the last day and files in use are kept." -f (Format-WinToolByteSize -Bytes ([double]$result.Amount)), ($lines -join "`n"))
+    return ((Get-WinToolText "msg.delete-n-of-junk-files-n-temporary-kept") -f (Format-WinToolByteSize -Bytes ([double]$result.Amount)), ($lines -join "`n"))
 }
 
 function Invoke-WinToolHomeAction {
@@ -1107,7 +1112,7 @@ function Show-WinToolHomeReview {
             }
         }
         "drivers" {
-            if (Request-WinToolConfirmation -Message ((Get-WinToolText "msg.n-n-open-device-manager") -f $Result.Text, $list) -Title "Drivers") {
+            if (Request-WinToolConfirmation -Message ((Get-WinToolText "msg.n-n-open-device-manager") -f $Result.Text, $list) -Title (Get-WinToolText "msg.drivers")) {
                 try { Start-Process -FilePath "devmgmt.msc" } catch { Write-WinToolLog -Message ((Get-WinToolText "msg.could-not-open-device-manager-n") -f $_.Exception.Message) -Level "warn" }
             }
         }
@@ -1127,7 +1132,7 @@ function Show-WinToolHomeHistory {
         return
     }
     [array]::Reverse($items)
-    $lines = @($items | ForEach-Object { "{0}    Score {1}    {2}s" -f (Format-WinToolHomeWhen -Time ([datetime]$_.Time)), [int]$_.Score, [int]$_.Seconds })
+    $lines = @($items | ForEach-Object { (Get-WinToolText "msg.home-history-line") -f (Format-WinToolHomeWhen -Time ([datetime]$_.Time)), [int]$_.Score, [int]$_.Seconds })
     Show-WinToolNotice -Message ($lines -join "`n") -Title $title
 }
 

@@ -194,7 +194,7 @@ function Get-WinToolDriverProblemName {
             return [string](Get-WinToolNote -Object $item -Name "name" -Default "")
         }
     }
-    if ($Code -gt 0) { return ("Problem code " + $Code) }
+    if ($Code -gt 0) { return (Get-WinToolText "msg.problem-code-n" $Code) }
     return ""
 }
 

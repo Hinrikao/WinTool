@@ -256,11 +256,11 @@ function Invoke-WinToolPlan {
         }
         $decision = Set-WinToolPlanStepDecision -Step $item -Cache $Cache -Update:$Update
         if (-not [bool]$decision.Run) {
-            Write-WinToolLog -Message ((Get-WinToolText "msg.n-n-n-already-installed-skipped") -f $index, $steps.Count, [string]$item.Label) -Level "ok"
+            Write-WinToolLog -Message ((Get-WinToolText "msg.n-n-n-already-installed-skipped") -f $index, $steps.Count, (Get-WinToolStepLabel -Step $item)) -Level "ok"
             Add-WinToolPlanStepOutcome -Tally $tally -Step $item -Outcome ([string]$decision.Outcome)
             continue
         }
-        Write-WinToolLog -Message ("[{0}/{1}] {2}" -f $index, $steps.Count, [string]$item.Label) -Level "info"
+        Write-WinToolLog -Message ("[{0}/{1}] {2}" -f $index, $steps.Count, (Get-WinToolStepLabel -Step $item)) -Level "info"
         $command = Get-WinToolPlanCommand -Step $item
         if ($null -eq $command) {
             try {
@@ -278,13 +278,13 @@ function Invoke-WinToolPlan {
                 }
             }
             catch {
-                Write-WinToolLog -Message ((Get-WinToolText "msg.n-failed-n") -f [string]$item.Label, $_.Exception.Message) -Level "error"
+                Write-WinToolLog -Message ((Get-WinToolText "msg.n-failed-n") -f (Get-WinToolStepLabel -Step $item), $_.Exception.Message) -Level "error"
                 Add-WinToolPlanStepOutcome -Tally $tally -Step $item -Outcome "failed"
             }
             continue
         }
         if ([string]::IsNullOrWhiteSpace([string]$command.FilePath) -or -not (Test-Path -LiteralPath ([string]$command.FilePath))) {
-            Write-WinToolLog -Message ((Get-WinToolText "msg.skipped-n-because-the-program-was-not-found") -f [string]$item.Label) -Level "warn"
+            Write-WinToolLog -Message ((Get-WinToolText "msg.skipped-n-because-the-program-was-not-found") -f (Get-WinToolStepLabel -Step $item)) -Level "warn"
             continue
         }
         $result = Invoke-WinToolCapturedProcess -FilePath ([string]$command.FilePath) -ArgumentList @($command.ArgumentList)
@@ -298,26 +298,26 @@ function Invoke-WinToolPlan {
         if ([string]$item.Type -eq "winget") {
             $outcome = ConvertTo-WinToolWingetResult -ExitCode $result.ExitCode -Output $result.Output
             if ($outcome.Status -eq "Failed") {
-                Write-WinToolLog -Message ((Get-WinToolText "msg.n-failed-exit-n") -f [string]$item.Label, $result.ExitCode) -Level "error"
+                Write-WinToolLog -Message ((Get-WinToolText "msg.n-failed-exit-n") -f (Get-WinToolStepLabel -Step $item), $result.ExitCode) -Level "error"
                 Add-WinToolPlanStepOutcome -Tally $tally -Step $item -Outcome "failed"
             }
             elseif ($outcome.Status -eq "AlreadyInstalled") {
-                Write-WinToolLog -Message ("{0}: {1}." -f [string]$item.Label, (Get-WinToolWingetOutcomeText -Action (Get-WinToolWingetStepAction -Step $item) -Status $outcome.Status)) -Level "ok"
+                Write-WinToolLog -Message ("{0}: {1}." -f (Get-WinToolStepLabel -Step $item), (Get-WinToolWingetOutcomeText -Action (Get-WinToolWingetStepAction -Step $item) -Status $outcome.Status)) -Level "ok"
                 Add-WinToolPlanStepOutcome -Tally $tally -Step $item -Outcome "already-had"
             }
             else {
-                Write-WinToolLog -Message ((Get-WinToolText "msg.n-done") -f [string]$item.Label) -Level "ok"
+                Write-WinToolLog -Message ((Get-WinToolText "msg.n-done") -f (Get-WinToolStepLabel -Step $item)) -Level "ok"
                 $bucket = [string]$decision.Outcome
                 if ([string]::IsNullOrWhiteSpace($bucket)) { $bucket = "install" }
                 Add-WinToolPlanStepOutcome -Tally $tally -Step $item -Outcome $bucket
             }
         }
         elseif (-not (Test-WinToolStepSuccess -Step $item -ExitCode $result.ExitCode)) {
-            Write-WinToolLog -Message ((Get-WinToolText "msg.n-exited-with-code-n") -f [string]$item.Label, $result.ExitCode) -Level "error"
+            Write-WinToolLog -Message ((Get-WinToolText "msg.n-exited-with-code-n") -f (Get-WinToolStepLabel -Step $item), $result.ExitCode) -Level "error"
             Add-WinToolPlanStepOutcome -Tally $tally -Step $item -Outcome "failed"
         }
         else {
-            Write-WinToolLog -Message ((Get-WinToolText "msg.n-done") -f [string]$item.Label) -Level "ok"
+            Write-WinToolLog -Message ((Get-WinToolText "msg.n-done") -f (Get-WinToolStepLabel -Step $item)) -Level "ok"
             $bucket = [string]$decision.Outcome
             if ([string]::IsNullOrWhiteSpace($bucket)) { $bucket = "install" }
             Add-WinToolPlanStepOutcome -Tally $tally -Step $item -Outcome $bucket

@@ -115,11 +115,39 @@ param($Sync, $Description)
 $ErrorActionPreference = "Stop"
 try {
     # Enable-ComputerRestore and Checkpoint-Computer only exist in Windows
-    # PowerShell 5.1. The SystemRestore WMI class works in 5.1 and 7.
+    # PowerShell 5.1. They call the SystemRestore WMI class with privileges
+    # enabled on the connection; without that, Enable returns 5 (access
+    # denied) even in an elevated PowerShell 7. System.Management does the
+    # same call in 5.1 and 7. Tests swap the call through WinToolRestoreInvoke.
+    $invoke = $null
+    if (-not [string]::IsNullOrWhiteSpace([string]$global:WinToolRestoreInvoke)) {
+        $invoke = [scriptblock]::Create([string]$global:WinToolRestoreInvoke)
+    }
+    else {
+        $invoke = {
+            param([string]$Method, [object[]]$Argument)
+            try { Add-Type -AssemblyName System.Management -ErrorAction Stop } catch { $null = $_ }
+            $options = New-Object System.Management.ConnectionOptions
+            $options.EnablePrivileges = $true
+            $options.Impersonation = [System.Management.ImpersonationLevel]::Impersonate
+            $scope = New-Object System.Management.ManagementScope -ArgumentList "\\.\root\default", $options
+            $scope.Connect()
+            $class = New-Object System.Management.ManagementClass -ArgumentList $scope, (New-Object System.Management.ManagementPath -ArgumentList "SystemRestore"), $null
+            try { return [int]$class.InvokeMethod($Method, $Argument) }
+            finally { $class.Dispose() }
+        }
+    }
     $drive = $env:SystemDrive + "\"
-    $enable = Invoke-CimMethod -Namespace "root/default" -ClassName "SystemRestore" -MethodName "Enable" -Arguments @{ Drive = $drive }
-    if ($null -ne $enable -and [int]$enable.ReturnValue -ne 0 -and [int]$enable.ReturnValue -ne 1056) {
-        throw ("System Restore could not be turned on for {0} (error {1})." -f $drive, [int]$enable.ReturnValue)
+    $code = [int](& $invoke "Enable" @($drive))
+    if ($code -ne 0 -and $code -ne 1056) {
+        $policy = "HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\SystemRestore"
+        $blocked = $false
+        if (Test-Path -LiteralPath $policy) {
+            $values = Get-ItemProperty -LiteralPath $policy -ErrorAction SilentlyContinue
+            if ($null -ne $values -and ([int]$values.DisableSR -eq 1 -or [int]$values.DisableConfig -eq 1)) { $blocked = $true }
+        }
+        if ($blocked) { throw (Get-WinToolText "msg.system-restore-is-turned-off-by-a-policy") }
+        throw ((Get-WinToolText "msg.system-restore-could-not-be-turned-on-n-n") -f $drive, $code)
     }
     $key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\SystemRestore"
     $hadFrequency = $false
@@ -134,18 +162,13 @@ try {
     else {
         New-Item -Path $key -Force | Out-Null
     }
+    # Windows skips a second restore point within 24 hours unless this is 0.
     New-ItemProperty -LiteralPath $key -Name "SystemRestorePointCreationFrequency" -PropertyType DWord -Value 0 -Force | Out-Null
     try {
         # Type 12 is MODIFY_SETTINGS, event 100 is BEGIN_SYSTEM_CHANGE.
-        $created = Invoke-CimMethod -Namespace "root/default" -ClassName "SystemRestore" -MethodName "CreateRestorePoint" -Arguments @{
-            Description      = [string]$Description
-            RestorePointType = [uint32]12
-            EventType        = [uint32]100
-        }
-        if ($null -eq $created -or [int]$created.ReturnValue -ne 0) {
-            $code = -1
-            if ($null -ne $created) { $code = [int]$created.ReturnValue }
-            throw ("Windows did not create the restore point (error {0})." -f $code)
+        $created = [int](& $invoke "CreateRestorePoint" @([string]$Description, [uint32]12, [uint32]100))
+        if ($created -ne 0) {
+            throw ((Get-WinToolText "msg.windows-did-not-create-the-restore-point-n") -f $created)
         }
     }
     finally {
@@ -184,7 +207,7 @@ function Invoke-WinToolRestorePoint {
     if (-not $sync.Ok) {
         $reason = [string]$sync.Error
         if ([string]::IsNullOrWhiteSpace($reason)) {
-            $reason = "No details were returned."
+            $reason = Get-WinToolText "msg.no-details-were-returned"
         }
         throw (Get-WinToolText "msg.restore-point-was-not-created-n" $reason)
     }
@@ -725,8 +748,8 @@ function Invoke-WinToolTweakItem {
             if ([string](Get-WinToolNote -Object $row.Tweak -Name "refresh" -Default "none") -eq "explorer") {
                 $needsExplorer = $true
             }
-            $verb = "Turned on"
-            if ([string]$entry.Direction -eq "Undo") { $verb = "Turned off" }
+            $verb = Get-WinToolText "msg.turned-on"
+            if ([string]$entry.Direction -eq "Undo") { $verb = Get-WinToolText "msg.turned-off" }
             Write-WinToolLog -Message ("{0}: {1}." -f $verb, $name) -Level "ok"
         }
         catch {

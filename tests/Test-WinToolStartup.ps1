@@ -44,6 +44,9 @@ if (-not [string]::IsNullOrWhiteSpace($env:WINTOOL_SHOT_DIR)) {
         New-Item -ItemType Directory -Path $env:WINTOOL_SHOT_DIR -Force | Out-Null
     }
     $script:StartupShot = Join-Path $env:WINTOOL_SHOT_DIR "startup-first-frame.png"
+    if (-not [string]::IsNullOrWhiteSpace($env:WINTOOL_TEST_CULTURE)) {
+        $script:StartupShot = Join-Path $env:WINTOOL_SHOT_DIR ("startup-first-frame-" + $env:WINTOOL_TEST_CULTURE + ".png")
+    }
 }
 
 $sourceMarks = [ordered]@{}
@@ -57,7 +60,24 @@ foreach ($relative in [System.IO.File]::ReadAllLines((Join-Path $script:WinToolR
 }
 $sourceMs = [int]$sourceStamp.ElapsedMilliseconds
 
-Initialize-WinToolLocale -Language en -Force | Out-Null
+# WINTOOL_TEST_CULTURE runs the window as a Windows with that display
+# language (pt-BR in CI), through the same automatic detection users get.
+$script:StartupCulture = [string]$env:WINTOOL_TEST_CULTURE
+$script:StartupTag = "en"
+if (-not [string]::IsNullOrWhiteSpace($script:StartupCulture)) {
+    $culture = [System.Globalization.CultureInfo]::GetCultureInfo($script:StartupCulture)
+    [System.Globalization.CultureInfo]::CurrentUICulture = $culture
+    [System.Globalization.CultureInfo]::DefaultThreadCurrentUICulture = $culture
+    $script:WinToolPreferencesPath = Join-Path ([System.IO.Path]::GetTempPath()) ("wintool-startup-prefs-" + [guid]::NewGuid().ToString("N") + ".json")
+    $script:StartupTag = Initialize-WinToolLocale -Language auto -Force
+    Write-Output ("Display language {0} resolved to {1}." -f $script:StartupCulture, $script:StartupTag)
+    if ($script:StartupCulture -like "pt*" -and $script:StartupTag -ne "pt-BR") {
+        throw ("A {0} display language should give pt-BR, got {1}." -f $script:StartupCulture, $script:StartupTag)
+    }
+}
+else {
+    Initialize-WinToolLocale -Language en -Force | Out-Null
+}
 $script:WinToolStartupStamp = [System.Diagnostics.Stopwatch]::StartNew()
 $script:StartupErrors = New-Object System.Collections.Generic.List[string]
 $script:StartupWhiteShare = -1
@@ -126,6 +146,59 @@ if (Test-Path -LiteralPath $built) {
     Write-Output ("wintool.ps1 parse: {0} ms ({1:N1} MB)" -f $parseMs, ((Get-Item -LiteralPath $built).Length / 1MB))
 }
 
+function Save-WinToolStartupShot {
+    param([string]$Name)
+    if ([string]::IsNullOrWhiteSpace($env:WINTOOL_SHOT_DIR) -or $null -eq $script:WinToolWindow) { return }
+    try {
+        $script:WinToolWindow.UpdateLayout()
+        $bitmap = Get-WinToolStartupFrame -Window $script:WinToolWindow
+        $encoder = New-Object System.Windows.Media.Imaging.PngBitmapEncoder
+        $encoder.Frames.Add([System.Windows.Media.Imaging.BitmapFrame]::Create($bitmap))
+        $path = Join-Path $env:WINTOOL_SHOT_DIR ("window-" + $script:StartupTag + "-" + $Name + ".png")
+        $stream = [System.IO.File]::Create($path)
+        try { $encoder.Save($stream) } finally { $stream.Dispose() }
+        Write-Host ("Screenshot: " + $path)
+    }
+    catch { [void]$script:StartupErrors.Add("Screenshot " + $Name + ": " + $_.Exception.Message) }
+}
+
+function Get-WinToolStartupEnglishText {
+    # Visible text that is an English UI string whose pt-BR differs.
+    param($Root)
+    $map = @{}
+    foreach ($key in @($script:WinToolEnglishText.Keys)) {
+        $en = [string]$script:WinToolEnglishText[$key]
+        $pt = [string]$script:WinToolText[$key]
+        if ($en -match '[A-Za-z]{3}' -and -not [string]::IsNullOrEmpty($pt) -and $pt -ne $en) { $map[$en.Trim()] = $key }
+    }
+    $found = New-Object System.Collections.Generic.List[string]
+    $visit = New-Object System.Collections.Generic.Queue[object]
+    $visit.Enqueue($Root)
+    while ($visit.Count -gt 0) {
+        $node = $visit.Dequeue()
+        if ($null -eq $node) { continue }
+        if ($node -is [System.Windows.UIElement] -and [string]$node.Visibility -ne "Visible") { continue }
+        foreach ($prop in @("Text", "Content", "Header", "ToolTip")) {
+            try {
+                $value = $node.$prop
+                if ($value -is [string] -and $map.ContainsKey($value.Trim())) { [void]$found.Add($value.Trim()) }
+            }
+            catch { $null = $_.Exception.Message }
+        }
+        try {
+            foreach ($child in [System.Windows.LogicalTreeHelper]::GetChildren($node)) {
+                if ($child -is [System.Windows.DependencyObject]) { $visit.Enqueue($child) }
+            }
+        }
+        catch { $null = $_.Exception.Message }
+    }
+    return @($found | Select-Object -Unique)
+}
+
+$script:StartupEnglish = New-Object System.Collections.Generic.List[string]
+$script:TerminalOpenMs = -1
+$script:TerminalOpenAt = -1
+
 try {
     $window = New-WinToolWindow -DeferViews
     $script:WinToolSessionExit = $false
@@ -142,6 +215,41 @@ try {
             [void]$script:StartupErrors.Add($_.Exception.Message)
         }
     }
+    # At 11 s: check and shoot Home. At 12 s: open Terminal for the first time
+    # and time it; the dispatcher heartbeat records any freeze it causes.
+    $script:StartupSteps = New-Object System.Windows.Threading.DispatcherTimer
+    $script:StartupSteps.Interval = [TimeSpan]::FromSeconds(11)
+    $script:StartupStep = 0
+    $script:StartupSteps.add_Tick({
+            $script:StartupStep++
+            try {
+                if ($script:StartupStep -eq 1) {
+                    if ($script:StartupTag -eq "pt-BR") {
+                        foreach ($text in @(Get-WinToolStartupEnglishText -Root $script:WinToolWindow)) { [void]$script:StartupEnglish.Add("Home: " + $text) }
+                    }
+                    Save-WinToolStartupShot -Name "home"
+                    $script:StartupSteps.Interval = [TimeSpan]::FromSeconds(1)
+                }
+                elseif ($script:StartupStep -eq 2) {
+                    $script:TerminalOpenAt = [int]$script:WinToolStartupStamp.ElapsedMilliseconds
+                    $clock = [System.Diagnostics.Stopwatch]::StartNew()
+                    Switch-WinToolView -Name "Terminal"
+                    $script:WinToolWindow.UpdateLayout()
+                    $script:TerminalOpenMs = [int]$clock.ElapsedMilliseconds
+                    $script:StartupSteps.Interval = [TimeSpan]::FromSeconds(3)
+                }
+                elseif ($script:StartupStep -eq 3) {
+                    if ($script:StartupTag -eq "pt-BR") {
+                        foreach ($text in @(Get-WinToolStartupEnglishText -Root $script:WinToolWindow)) { [void]$script:StartupEnglish.Add("Terminal: " + $text) }
+                    }
+                    Save-WinToolStartupShot -Name "terminal"
+                    Switch-WinToolView -Name "Home"
+                    $script:StartupSteps.Stop()
+                }
+            }
+            catch { [void]$script:StartupErrors.Add("Startup step " + $script:StartupStep + ": " + $_.Exception.Message) }
+        })
+    $script:StartupSteps.Start()
     $timer = New-Object System.Windows.Threading.DispatcherTimer
     $timer.Interval = [TimeSpan]::FromSeconds(20)
     $timer.add_Tick({
@@ -188,6 +296,11 @@ if ($null -ne $script:WinToolState -and $null -ne $script:WinToolState.Home) {
     $hs = $script:WinToolState.Home
     $done = @($hs.Results.Keys) -join ","
     Write-Output ("Home analysis phase={0} results={1} pending={2}" -f [string]$hs.Phase, $done, $hs.Pending.Count)
+}
+
+Write-Output ("Terminal first open: {0} ms on the UI thread (at {1} ms)." -f $script:TerminalOpenMs, $script:TerminalOpenAt)
+if ($script:StartupEnglish.Count -gt 0) {
+    [void]$script:StartupErrors.Add("English text in the pt-BR window: " + ((@($script:StartupEnglish) | Select-Object -Unique) -join " | "))
 }
 
 if (-not $script:StartupShown) {
