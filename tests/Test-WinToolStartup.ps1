@@ -9,9 +9,10 @@
     Runs ShowDialog for about 40 seconds with a dispatcher heartbeat, prints a phase
     table and any dispatcher gaps, captures the first painted frame, and fails
     if that frame is a white window or if an exception escapes the dispatcher.
-    Fails if the first frame is over 2000 ms, if a dispatcher gap exceeds
-    its budget, or if Home analysis does not finish. It then clicks every
-    sidebar item (first visit, repeat visit, and Terminal during a Tweaks
+    Fails if the first frame is over its budget (2000 ms, scaled on CI
+    by runner speed), if a dispatcher gap exceeds its budget, or if Home
+    analysis does not finish. It then clicks every sidebar item (first
+    visit, repeat visit, and Terminal during a Tweaks
     state read) and fails when a click is not drawn within its budget or the
     page freezes right after it is drawn.
 #>
@@ -396,20 +397,23 @@ $firstMs = 0
 if ($null -ne $script:WinToolStartupMarks -and $null -ne $script:WinToolStartupMarks["firstFrameMs"]) {
     $firstMs = [int]$script:WinToolStartupMarks["firstFrameMs"]
 }
-if ($firstMs -gt 2000) {
-    throw ("First frame was {0} ms; the budget is 2000 ms." -f $firstMs)
-}
-# The target is 200 ms. Shared CI runners stall at random (224-411 ms seen on
-# trivial handlers), so CI fails only past 600 ms and logs every gap over 200.
+# The first-frame target is 2000 ms. The dispatcher-gap target is 200 ms;
+# shared CI runners stall at random (224-411 ms seen on trivial handlers),
+# so CI fails only past 600 ms and logs every gap over 200.
+# Shared runners vary about 2x in speed from run to run. Loading the
+# source tree takes about 500 ms on a normal runner; a slower runner gets
+# a proportionally larger budget (at most 2.5x), and the factor is printed.
+$firstBudget = 2000
 $gapBudget = 200
 if ($env:GITHUB_ACTIONS -eq "true") {
-    # Shared runners vary about 2x in speed from run to run. Loading the
-    # source tree takes about 500 ms on a normal runner; a slower runner gets
-    # a proportionally larger budget (at most 2.5x), and the factor is printed.
     $runnerFactor = 1.0
     if ($null -ne $sourceMs -and [int]$sourceMs -gt 500) { $runnerFactor = [Math]::Min(2.5, [int]$sourceMs / 500.0) }
+    $firstBudget = [int](2000 * $runnerFactor)
     $gapBudget = [int](600 * $runnerFactor)
-    Write-Output ("Runner speed factor {0:N2} (source tree {1} ms); dispatcher gap budget {2} ms." -f $runnerFactor, $sourceMs, $gapBudget)
+    Write-Output ("Runner speed factor {0:N2} (source tree {1} ms); first-frame budget {2} ms; dispatcher gap budget {3} ms." -f $runnerFactor, $sourceMs, $firstBudget, $gapBudget)
+}
+if ($firstMs -gt $firstBudget) {
+    throw ("First frame was {0} ms; the budget is {1} ms." -f $firstMs, $firstBudget)
 }
 $over = @()
 if ($null -ne $script:WinToolDispatcherGaps) {
