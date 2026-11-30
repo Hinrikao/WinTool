@@ -1,0 +1,112 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Analyze, test, and build
+        shell: pwsh
+        run: |
+          & ./build/Invoke-CI.ps1
+
+  window:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Test the administrator helper and closing during connection
+        shell: pwsh
+        timeout-minutes: 3
+        run: pwsh -STA -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolHelper.ps1
+
+      - name: Build the WPF window with PowerShell 7
+        shell: pwsh
+        env:
+          WINTOOL_SHOT_DIR: ${{ runner.temp }}\wintool-shots
+        run: pwsh -STA -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolUiBuild.ps1
+
+      - name: Open and close WinTool, then check nothing is left running
+        shell: pwsh
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolLifecycle.ps1
+
+      - name: Time startup, paint the first frame, and run theme warmup
+        shell: pwsh
+        env:
+          WINTOOL_SHOT_DIR: ${{ runner.temp }}\wintool-shots
+        run: pwsh -STA -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolStartup.ps1
+
+      - name: Open WinTool as a Brazilian Portuguese Windows (pt-BR)
+        shell: pwsh
+        env:
+          WINTOOL_SHOT_DIR: ${{ runner.temp }}\wintool-shots
+          WINTOOL_TEST_CULTURE: pt-BR
+        run: pwsh -STA -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolStartup.ps1
+
+      - name: Exercise every tab and action
+        shell: pwsh
+        timeout-minutes: 15
+        run: pwsh -STA -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolFeatures.ps1
+
+      - name: Hand off from Windows PowerShell 5.1 to PowerShell 7
+        shell: powershell
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolBootstrap.ps1
+
+      - name: Upload window screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: ${{ runner.temp }}\wintool-shots
+          if-no-files-found: ignore
+
+  compat:
+    runs-on: windows-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Run the non-UI parts under PowerShell 7
+        shell: pwsh
+        timeout-minutes: 10
+        run: pwsh -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolCompat.ps1
+
+      - name: Run the non-UI parts under Windows PowerShell 5.1
+        shell: powershell
+        timeout-minutes: 10
+        run: powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolCompat.ps1
+
+  wsl-script:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Run the WSL shell setup in an existing Ubuntu
+        run: docker run --rm -v "$PWD:/src:ro" ubuntu:24.04 bash /src/tests/Test-WslSetup.sh /src
+
+  i18n:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Fail on hard-coded UI text, missing keys, or untranslated pt-BR
+        # English and Brazilian Portuguese are the shipped languages; the
+        # pt-BR table is curated in data/i18n/overrides/pt-BR.json.
+        run: python build/i18n/scan_hardcoded.py
