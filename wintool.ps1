@@ -24009,7 +24009,7 @@ function Register-WinToolTerminalViewEvent {
 $script:WinToolTerminalInitSteps = @(
     "Register-WinToolTerminalViewEvent", "Build-WinToolSimpleTerminalCard", "Build-WinToolPromptCard",
     "Build-WinToolExtraToggle", "Build-WinToolSchemeCard", "Build-WinToolFontSizeList", "Update-WinToolFontList",
-    "Update-WinToolPromptStyleList", "Update-WinToolTerminalSummary", "Update-WinToolTerminalPreview",
+    "Get-WinToolPreviewFontChain", "Update-WinToolPromptStyleList", "Update-WinToolTerminalSummary", "Update-WinToolTerminalPreview",
     "Update-WinToolSimplePreview", "Complete-WinToolTerminalSurface")
 
 function Complete-WinToolTerminalSurface {
@@ -24102,7 +24102,9 @@ function Invoke-WinToolTerminalWarmupStep {
         if ($null -ne $viewRoot) { Set-WinToolXamlText -Root $viewRoot }
         return $true
     }
-    return (Invoke-WinToolTerminalInitStep)
+    $script:WinToolTerminalWarming = $true
+    try { return (Invoke-WinToolTerminalInitStep) }
+    finally { $script:WinToolTerminalWarming = $false }
 }
 
 function Set-WinToolTerminalModeView {
@@ -24197,9 +24199,12 @@ function Build-WinToolPromptCard {
     $script:WinToolTerminalSyncing = $true
     try {
         $list.Items.Clear()
+        $markStarted = Get-Date
         $prompts = @(Get-WinToolNote -Object (Get-WinToolTerminalCatalog) -Name "prompts" -Default @())
         $ompCount = @(Get-WinToolActiveOhMyPoshTheme).Count
         $infos = @($prompts | ForEach-Object { Get-WinToolPromptEngineInfo -Prompt $_ -OhMyPoshCount $ompCount })
+        Write-WinToolStartupMark -Name "terminal.prompt.infos" -Started $markStarted
+        $markStarted = Get-Date
         foreach ($group in @("PowerShell", "WSL Ubuntu")) {
             $header = New-Object System.Windows.Controls.ListBoxItem
             $header.Style = $rowStyle
@@ -24216,11 +24221,14 @@ function Build-WinToolPromptCard {
             }
         }
         (Get-WinToolUi -Name "TerminalPromptCount").Text = (Get-WinToolText "msg.n-engines" $prompts.Count)
+        Write-WinToolStartupMark -Name "terminal.prompt.rows" -Started $markStarted
     }
     finally {
         $script:WinToolTerminalSyncing = $false
     }
+    $markStarted = Get-Date
     Update-WinToolPromptSelection
+    Write-WinToolStartupMark -Name "terminal.prompt.selection" -Started $markStarted
 }
 
 function New-WinToolPromptRow {
@@ -24288,8 +24296,9 @@ function Update-WinToolPromptSelection {
         $script:WinToolTerminalSyncing = $false
     }
     # Card 2 always shows the list of the checked engine.
+    # During the idle warmup the style list is its own step.
     $styleList = Get-WinToolUi -Name "TerminalStyleList"
-    if ($null -ne $styleList -and [string]$styleList.Tag -ne $selected -and -not [string]::IsNullOrWhiteSpace($selected)) {
+    if (-not [bool]$script:WinToolTerminalWarming -and $null -ne $styleList -and [string]$styleList.Tag -ne $selected -and -not [string]::IsNullOrWhiteSpace($selected)) {
         Update-WinToolPromptStyleList
     }
     if ($null -ne $script:WinToolPromptCheck) {
@@ -24854,7 +24863,10 @@ function Update-WinToolPromptStyleList {
         $titles = Get-WinToolThemeTitle -PromptId $prompt
         (Get-WinToolUi -Name "TerminalThemeTitle").Text = [string]$titles.Title
         (Get-WinToolUi -Name "TerminalThemeSearchHint").Text = ([string]$titles.Hint + [string][char]0x2026)
+        $markStarted = Get-Date
         $rows = @(Get-WinToolCachedThemeRow -PromptId $prompt)
+        Write-WinToolStartupMark -Name "terminal.style.rows" -Started $markStarted
+        $markStarted = Get-Date
         $script:WinToolTerminalRows = $rows
         $byId = @{}
         foreach ($row in $rows) {
@@ -24905,6 +24917,8 @@ function Update-WinToolPromptStyleList {
             }
             $script:WinToolThemeViewByPrompt[$prompt] = $pack
         }
+        Write-WinToolStartupMark -Name "terminal.style.entries" -Started $markStarted
+        $markStarted = Get-Date
         $script:WinToolThemeEntries = $pack.Entries
         $script:WinToolThemeFilter = $pack.Filter
         $script:WinToolThemeView = $pack.View
@@ -24933,6 +24947,7 @@ function Update-WinToolPromptStyleList {
         else {
             $note.Visibility = "Collapsed"
         }
+        Write-WinToolStartupMark -Name "terminal.style.bind" -Started $markStarted
         $list.Tag = $prompt
         $script:WinToolThemeListKey = $key
         if ([string]::IsNullOrEmpty([string]$script:WinToolThemePreviewFontKey)) {
