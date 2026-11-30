@@ -739,10 +739,67 @@ function Complete-WinToolThemeRowPrefetch {
     return $true
 }
 
+function Start-WinToolPreviewFontPrefetch {
+    # Opening the installed font files for the previews took 1.5-2.5 s on the
+    # UI thread. GlyphTypeface, Typeface, and FontFamily have no thread
+    # affinity, so a background runspace opens them and hands the records over.
+    if ($null -ne $script:WinToolPreviewFontPrefetch -or $null -ne $script:WinToolResolvedFontMap) { return }
+    if (-not (Test-WinToolWindows)) { return }
+    $document = Get-WinToolFontDocument
+    $text = @'
+param($Sync, $Document, $ExtraFont)
+try {
+    $global:WinToolPayloadObject = @{ Fonts = $Document }
+    $global:WinToolExtraFont = @($ExtraFont)
+    $map = Get-WinToolResolvedFontMap
+    foreach ($pair in @(@("Segoe UI Symbol", "seguisym.ttf"), @("Segoe UI Emoji", "seguiemj.ttf"), @("Consolas", "consola.ttf"))) {
+        $null = Get-WinToolSystemFont -Token $pair[0] -FileName $pair[1]
+    }
+    $Sync.Map = $map
+    $Sync.Loaded = $global:WinToolLoadedFontCache
+    $Sync.Glyph = $global:WinToolGlyphCache
+    $Sync.Ok = $true
+}
+catch {
+    $Sync.Error = $_.Exception.Message
+}
+$Sync.Done = $true
+'@
+    $script:WinToolPreviewFontPrefetch = Start-WinToolScriptJob -ScriptText $text -Argument @($document, @($script:WinToolExtraFont)) -FunctionName @("Get-WinToolResolvedFontMap", "Get-WinToolSystemFont")
+}
+
+function Complete-WinToolPreviewFontPrefetch {
+    $job = $script:WinToolPreviewFontPrefetch
+    if ($null -eq $job) { return $true }
+    if (-not [bool]$job.Sync.Done) { return $false }
+    if ([bool]$job.Sync.Ok -and $null -ne $job.Sync.Map) {
+        if ($null -eq $script:WinToolResolvedFontMap) { $script:WinToolResolvedFontMap = $job.Sync.Map }
+        foreach ($pair in @(@("WinToolLoadedFontCache", $job.Sync.Loaded), @("WinToolGlyphCache", $job.Sync.Glyph))) {
+            if ($null -eq $pair[1]) { continue }
+            $target = Get-Variable -Scope Script -Name $pair[0] -ValueOnly -ErrorAction SilentlyContinue
+            if ($null -eq $target) {
+                $target = @{}
+                Set-Variable -Scope Script -Name $pair[0] -Value $target
+            }
+            foreach ($key in @($pair[1].Keys)) {
+                if (-not $target.ContainsKey($key)) { $target[$key] = $pair[1][$key] }
+            }
+        }
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace([string]$job.Sync.Error)) {
+        Write-WinToolLog -Message ([string]$job.Sync.Error) -Level "warn"
+    }
+    try { $job.PowerShell.Dispose() } catch { $null = $_.Exception.Message }
+    try { $job.Runspace.Dispose() } catch { $null = $_.Exception.Message }
+    $script:WinToolPreviewFontPrefetch = $null
+    return $true
+}
+
 function Invoke-WinToolTerminalWarmupStep {
     # One idle slice of Terminal warmup; returns $true while work is left.
     if ([string]$script:WinToolState.ActiveView -eq "Terminal" -or (Test-WinToolTerminalInitDone)) { return $false }
     if (-not (Complete-WinToolThemeRowPrefetch)) { return $true }
+    if (-not (Complete-WinToolPreviewFontPrefetch)) { return $true }
     if ($null -eq $script:WinToolState.ViewReady) { $script:WinToolState.ViewReady = @{} }
     if (-not [bool]$script:WinToolState.ViewReady["Terminal"]) {
         $script:WinToolState.ViewReady["Terminal"] = $true

@@ -1285,6 +1285,9 @@ function Test-WinToolNerdFontRecord {
 }
 
 function Get-WinToolResolvedFontMap {
+    if ($null -eq $script:WinToolResolvedFontMap -and $null -ne $script:WinToolPreviewFontPrefetch -and (Get-Command -Name Complete-WinToolPreviewFontPrefetch -ErrorAction SilentlyContinue)) {
+        $null = Complete-WinToolPreviewFontPrefetch
+    }
     if ($null -ne $script:WinToolResolvedFontMap) { return $script:WinToolResolvedFontMap }
     $map = @{}
     if (Test-WinToolWindows) {

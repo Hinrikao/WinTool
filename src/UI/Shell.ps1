@@ -489,6 +489,7 @@ function Invoke-WinToolAfterFirstFrameStep {
             $null = Invoke-WinToolMeasuredWork -Name "ui.afterFrame.sampler" -Script {
                 try { Start-WinToolHomeSampler } catch { $null = $_.Exception.Message }
                 try { Start-WinToolThemeRowPrefetch } catch { $null = $_.Exception.Message }
+                try { Start-WinToolPreviewFontPrefetch } catch { $null = $_.Exception.Message }
             }
         }
         4 {
