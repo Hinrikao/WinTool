@@ -1606,5 +1606,18 @@
   "msg.system-restore-is-turned-off-by-a-policy": "System Restore is turned off by a policy on this PC (Group Policy or registry), so Windows refused to turn it on.",
   "msg.windows-did-not-create-the-restore-point-n": "Windows did not create the restore point (error {0}).",
   "msg.no-details-were-returned": "No details were returned.",
-  "msg.search-styles": "Search styles"
+  "msg.search-styles": "Search styles",
+  "msg.n-themes": "{0} themes",
+  "msg.n-presets": "{0} presets",
+  "msg.n-styles": "{0} styles",
+  "msg.runs-in-powershell-no-wsl": "Runs in PowerShell 7 and Windows PowerShell, no WSL needed.",
+  "msg.runs-in-zsh-inside-wsl": "Runs in zsh inside WSL Ubuntu.",
+  "msg.runs-in-fish-inside-wsl": "Runs in Fish inside WSL Ubuntu.",
+  "msg.startup-source-run-user": "Run, this user",
+  "msg.startup-source-run-all": "Run, all users",
+  "msg.startup-source-run-32": "Run, all users (32-bit)",
+  "msg.startup-source-folder": "Startup folder",
+  "msg.startup-source-folder-all": "Startup folder, all users",
+  "msg.turned-on-font-ligatures-for-all-profiles": "Turned on font ligatures (calt, liga) for all Windows Terminal profiles.",
+  "msg.also-updated-n-profiles-with-own-font-features": " Also updated {0} profile(s) with their own font features."
 }

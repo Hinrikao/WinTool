@@ -133,7 +133,11 @@ function ConvertTo-WinToolHomeStartupResult {
         $key = ([string]$item.Source + "|" + $name).ToLowerInvariant()
         if ($seen.ContainsKey($key)) { continue }
         $seen[$key] = $true
-        $enabled.Add(("{0} ({1})" -f $name, [string]$item.Source))
+        # The job reports where each entry lives in English; show it in the UI language.
+        $source = [string]$item.Source
+        $sourceKey = @{ "Run, this user" = "msg.startup-source-run-user"; "Run, all users" = "msg.startup-source-run-all"; "Run, all users (32-bit)" = "msg.startup-source-run-32"; "Startup folder" = "msg.startup-source-folder"; "Startup folder, all users" = "msg.startup-source-folder-all" }[$source]
+        if (-not [string]::IsNullOrWhiteSpace($sourceKey)) { $source = Get-WinToolText $sourceKey }
+        $enabled.Add(("{0} ({1})" -f $name, $source))
     }
     $count = $enabled.Count
     if ($count -eq 0) {

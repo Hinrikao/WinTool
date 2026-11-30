@@ -49,3 +49,4 @@ msg.badge-shell
 catalog.apps.category.communication.chip
 catalog.apps.category.runtimes.chip
 catalog.apps.category.runtimes.name
+msg.n-presets

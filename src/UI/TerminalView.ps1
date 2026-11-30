@@ -519,7 +519,7 @@ function Invoke-WinToolTerminalClick {
     Invoke-WinToolPlanAsync -Step $steps -DoneMessage $done -AfterDone "Complete-WinToolTerminalApply" -Update:$Update
 }
 
-function Initialize-WinToolTerminalView {
+function Register-WinToolTerminalViewEvent {
     $script:WinToolTerminalChoice = Get-WinToolSimpleTerminalChoice
     $script:WinToolTerminalMode = "simple"
     $script:WinToolTerminalFilter = "all"
@@ -648,20 +648,110 @@ function Initialize-WinToolTerminalView {
     Register-WinToolUiEvent -Control (Get-WinToolUi -Name "NavTerminal") -EventName "Checked" -Name "Terminal: show the selection" -Action {
         $script:WinToolTerminalScrollPending = $true
     }
-    # Each step is timed so a slow first open shows which part to move.
-    foreach ($step in @(
-            "Build-WinToolSimpleTerminalCard", "Build-WinToolPromptCard", "Build-WinToolExtraToggle",
-            "Build-WinToolSchemeCard", "Build-WinToolFontSizeList", "Update-WinToolFontList",
-            "Update-WinToolPromptStyleList", "Update-WinToolTerminalSummary", "Update-WinToolTerminalPreview",
-            "Update-WinToolSimplePreview")) {
-        $stepStarted = Get-Date
-        & $step
-        Write-WinToolStartupMark -Name ("terminal." + $step) -Started $stepStarted
-    }
+}
+
+# Opening Terminal used to build the whole page on the click (3.6 s on a CI
+# runner). The page is now built in small steps while WinTool is idle after
+# startup, and the theme rows are computed on a background runspace, so the
+# click only shows a page that is already there. A click before the warmup
+# ends runs the steps that are left.
+$script:WinToolTerminalInitSteps = @(
+    "Register-WinToolTerminalViewEvent", "Build-WinToolSimpleTerminalCard", "Build-WinToolPromptCard",
+    "Build-WinToolExtraToggle", "Build-WinToolSchemeCard", "Build-WinToolFontSizeList", "Update-WinToolFontList",
+    "Update-WinToolPromptStyleList", "Update-WinToolTerminalSummary", "Update-WinToolTerminalPreview",
+    "Update-WinToolSimplePreview", "Complete-WinToolTerminalSurface")
+
+function Complete-WinToolTerminalSurface {
     # Keep Advanced measured behind Simple so the first click does not lay it out.
     $script:WinToolTerminalSurfaceWarm = $true
     Set-WinToolTerminalModeView
     Request-WinToolThemeViewCache
+}
+
+function Invoke-WinToolTerminalInitStep {
+    # Runs the next build step; returns $true while steps are left.
+    $index = [int]$script:WinToolTerminalInitIndex
+    $steps = @($script:WinToolTerminalInitSteps)
+    if ($index -ge $steps.Count) { return $false }
+    $script:WinToolTerminalInitIndex = $index + 1
+    $step = [string]$steps[$index]
+    $stepStarted = Get-Date
+    $null = & $step
+    Write-WinToolStartupMark -Name ("terminal." + $step) -Started $stepStarted
+    return ($script:WinToolTerminalInitIndex -lt $steps.Count)
+}
+
+function Test-WinToolTerminalInitDone {
+    return ([int]$script:WinToolTerminalInitIndex -ge @($script:WinToolTerminalInitSteps).Count)
+}
+
+function Initialize-WinToolTerminalView {
+    while (Invoke-WinToolTerminalInitStep) { }
+}
+
+function Start-WinToolThemeRowPrefetch {
+    # Theme rows (names, tags, preview segments) for every prompt engine are
+    # plain data, so a background runspace computes them.
+    if ($null -ne $script:WinToolThemeRowPrefetch -or [bool]$script:WinToolThemeRowPrefetched) { return }
+    $catalog = Get-WinToolTerminalCatalog
+    $document = Get-WinToolOhMyPoshDocument
+    $themes = @(Get-WinToolActiveOhMyPoshTheme)
+    $ids = @(@(Get-WinToolNote -Object $catalog -Name "prompts" -Default @()) | ForEach-Object { [string]$_.id } | Where-Object { -not [string]::IsNullOrWhiteSpace($_) })
+    $text = @'
+param($Sync, $Catalog, $Document, $Themes, $Ids)
+try {
+    $global:WinToolPayloadObject = @{ Terminal = $Catalog; OmpThemes = $Document }
+    $rows = @{}
+    foreach ($id in @($Ids)) {
+        $rows[[string]$id] = @(Get-WinToolThemeRow -PromptId ([string]$id) -OhMyPoshTheme @($Themes))
+    }
+    $Sync.Rows = $rows
+    $Sync.Ok = $true
+}
+catch {
+    $Sync.Error = $_.Exception.Message
+}
+$Sync.Done = $true
+'@
+    $script:WinToolThemeRowPrefetch = Start-WinToolScriptJob -ScriptText $text -Argument @($catalog, $document, $themes, $ids) -FunctionName @("Get-WinToolThemeRow")
+}
+
+function Complete-WinToolThemeRowPrefetch {
+    # $true once the rows are in the cache (or the prefetch failed and the
+    # rows will be computed when needed).
+    if ([bool]$script:WinToolThemeRowPrefetched) { return $true }
+    $job = $script:WinToolThemeRowPrefetch
+    if ($null -eq $job) { return $true }
+    if (-not [bool]$job.Sync.Done) { return $false }
+    if ([bool]$job.Sync.Ok -and $null -ne $job.Sync.Rows) {
+        if ($null -eq $script:WinToolThemeRowCache) { $script:WinToolThemeRowCache = @{} }
+        foreach ($key in @($job.Sync.Rows.Keys)) {
+            if (-not $script:WinToolThemeRowCache.ContainsKey($key)) { $script:WinToolThemeRowCache[$key] = @($job.Sync.Rows[$key]) }
+        }
+    }
+    elseif (-not [string]::IsNullOrWhiteSpace([string]$job.Sync.Error)) {
+        Write-WinToolLog -Message ([string]$job.Sync.Error) -Level "warn"
+    }
+    try { $job.PowerShell.Dispose() } catch { $null = $_.Exception.Message }
+    try { $job.Runspace.Dispose() } catch { $null = $_.Exception.Message }
+    $script:WinToolThemeRowPrefetch = $null
+    $script:WinToolThemeRowPrefetched = $true
+    return $true
+}
+
+function Invoke-WinToolTerminalWarmupStep {
+    # One idle slice of Terminal warmup; returns $true while work is left.
+    if ([string]$script:WinToolState.ActiveView -eq "Terminal" -or (Test-WinToolTerminalInitDone)) { return $false }
+    if (-not (Complete-WinToolThemeRowPrefetch)) { return $true }
+    if ($null -eq $script:WinToolState.ViewReady) { $script:WinToolState.ViewReady = @{} }
+    if (-not [bool]$script:WinToolState.ViewReady["Terminal"]) {
+        $script:WinToolState.ViewReady["Terminal"] = $true
+        if (Get-Command -Name Initialize-WinToolCompiledType -ErrorAction SilentlyContinue) { $null = Initialize-WinToolCompiledType }
+        $viewRoot = Get-WinToolUi -Name "ViewTerminal"
+        if ($null -ne $viewRoot) { Set-WinToolXamlText -Root $viewRoot }
+        return $true
+    }
+    return (Invoke-WinToolTerminalInitStep)
 }
 
 function Set-WinToolTerminalModeView {
@@ -979,6 +1069,7 @@ function Get-WinToolCachedThemeRow {
     param(
         [Parameter(Mandatory = $true)][string]$PromptId
     )
+    if ($null -ne $script:WinToolThemeRowPrefetch) { $null = Complete-WinToolThemeRowPrefetch }
     if ($null -eq $script:WinToolThemeRowCache) { $script:WinToolThemeRowCache = @{} }
     if ($script:WinToolThemeRowCache.ContainsKey($PromptId)) {
         return @($script:WinToolThemeRowCache[$PromptId])

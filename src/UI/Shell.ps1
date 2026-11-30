@@ -381,7 +381,16 @@ function Initialize-WinToolDeferredView {
     if ($null -eq $script:WinToolState.ViewReady) {
         $script:WinToolState.ViewReady = @{}
     }
-    if ([bool]$script:WinToolState.ViewReady[$Name]) { return }
+    if ([bool]$script:WinToolState.ViewReady[$Name]) {
+        if ($Name -eq "Terminal" -and -not (Test-WinToolTerminalInitDone)) {
+            # Idle warmup started the page; finish the steps it had left.
+            $started = Get-Date
+            Enter-WinToolUiWork -Name "init.Terminal"
+            try { Initialize-WinToolTerminalView }
+            finally { Exit-WinToolUiWork -Started $started -Name "init.Terminal" }
+        }
+        return
+    }
     $script:WinToolState.ViewReady[$Name] = $true
     if (Get-Command -Name Initialize-WinToolCompiledType -ErrorAction SilentlyContinue) {
         Initialize-WinToolCompiledType
@@ -479,6 +488,7 @@ function Invoke-WinToolAfterFirstFrameStep {
         3 {
             $null = Invoke-WinToolMeasuredWork -Name "ui.afterFrame.sampler" -Script {
                 try { Start-WinToolHomeSampler } catch { $null = $_.Exception.Message }
+                try { Start-WinToolThemeRowPrefetch } catch { $null = $_.Exception.Message }
             }
         }
         4 {
@@ -515,7 +525,17 @@ function Invoke-WinToolAfterFirstFrameStep {
                 }
             }
             else {
-                $again = $false
+                # Last: build the Terminal page in idle slices so its first
+                # open does not freeze the window.
+                $more = $false
+                try {
+                    $more = [bool](Invoke-WinToolMeasuredWork -Name "ui.afterFrame.terminal" -Script { Invoke-WinToolTerminalWarmupStep })
+                }
+                catch {
+                    Write-WinToolLog -Message $_.Exception.Message -Level "warn"
+                    $more = $false
+                }
+                $again = $more
             }
         }
     }

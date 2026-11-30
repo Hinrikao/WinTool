@@ -454,8 +454,8 @@ function Invoke-WinToolTerminalLigature {
         }
     }
     if ($any) {
-        $message = "Turned on font ligatures (calt, liga) for all Windows Terminal profiles."
-        if ($ownCount -gt 0) { $message += " Also updated " + $ownCount + " profile(s) with their own font features." }
+        $message = Get-WinToolText "msg.turned-on-font-ligatures-for-all-profiles"
+        if ($ownCount -gt 0) { $message += (Get-WinToolText "msg.also-updated-n-profiles-with-own-font-features" $ownCount) }
         Write-WinToolLog -Message $message -Level "ok"
     }
     else {
@@ -2406,25 +2406,25 @@ function Get-WinToolPromptEngineInfo {
     if ($id -eq "oh-my-posh") {
         $total = $OhMyPoshCount
         if ($total -lt 0) { $total = @(Get-WinToolNote -Object (Get-WinToolOhMyPoshDocument) -Name "themes" -Default @()).Count }
-        $count = [string]$total + " themes"
+        $count = Get-WinToolText "msg.n-themes" $total
     }
     elseif ($id -eq "starship") {
-        $count = [string]@(Get-WinToolNote -Object $catalog -Name "starshipPresets" -Default @()).Count + " presets"
+        $count = Get-WinToolText "msg.n-presets" @(Get-WinToolNote -Object $catalog -Name "starshipPresets" -Default @()).Count
     }
     elseif ($id -eq "oh-my-zsh") {
-        $count = [string]@(Get-WinToolNote -Object $catalog -Name "omzThemes" -Default @()).Count + " themes"
+        $count = Get-WinToolText "msg.n-themes" @(Get-WinToolNote -Object $catalog -Name "omzThemes" -Default @()).Count
     }
     else {
         $variants = @(Get-WinToolPromptVariantList -PromptId $id)
-        if ($variants.Count -gt 0) { $count = [string]$variants.Count + " styles" }
+        if ($variants.Count -gt 0) { $count = Get-WinToolText "msg.n-styles" $variants.Count }
     }
     $sub = $where
     if (-not [string]::IsNullOrWhiteSpace($count)) { $sub += " " + [string][char]0x00B7 + " " + $count }
     $color = "#5B6680"
     if ($script:WinToolPromptEngineColor.ContainsKey($id)) { $color = $script:WinToolPromptEngineColor[$id] }
-    $runs = "Runs in PowerShell 7 and Windows PowerShell, no WSL needed."
-    if ($shellKind -eq "wsl-zsh") { $runs = "Runs in zsh inside WSL Ubuntu." }
-    elseif ($shellKind -eq "wsl-fish") { $runs = "Runs in Fish inside WSL Ubuntu." }
+    $runs = Get-WinToolText "msg.runs-in-powershell-no-wsl"
+    if ($shellKind -eq "wsl-zsh") { $runs = Get-WinToolText "msg.runs-in-zsh-inside-wsl" }
+    elseif ($shellKind -eq "wsl-fish") { $runs = Get-WinToolText "msg.runs-in-fish-inside-wsl" }
     return [pscustomobject]@{ Id = $id; Group = $group; Sub = $sub; Color = $color; Runs = $runs; Wsl = ($shellKind -like "wsl-*") }
 }
 
