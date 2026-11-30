@@ -430,6 +430,38 @@ function Get-WinToolCountText {
     return (Get-WinToolText -Key $chosen -Format $values)
 }
 
+function Get-WinToolXamlTextMap {
+    # Element id -> the ui.<id>.<Property> keys it has, built once per text
+    # table. Looking up five keys per element made the startup pass 430 ms.
+    if ($null -ne $script:WinToolXamlTextMap -and [object]::ReferenceEquals($script:WinToolXamlTextMapSource, $script:WinToolText)) {
+        return $script:WinToolXamlTextMap
+    }
+    $map = @{}
+    $keys = New-Object System.Collections.Generic.HashSet[string]
+    foreach ($table in @($script:WinToolEnglishText, $script:WinToolText)) {
+        if ($null -eq $table) { continue }
+        foreach ($key in @($table.Keys)) { [void]$keys.Add([string]$key) }
+    }
+    $automation = @{}
+    foreach ($key in $keys) {
+        if ($key -notmatch '^ui\.(.+)\.(Text|Content|Title|ToolTip|Header|AutomationName)$') { continue }
+        $id = $Matches[1]
+        $entry = [pscustomobject]@{ Key = $key; Property = $Matches[2] }
+        # AutomationName goes last, as before.
+        $target = $map
+        if ($entry.Property -eq "AutomationName") { $target = $automation }
+        if (-not $target.ContainsKey($id)) { $target[$id] = New-Object System.Collections.Generic.List[object] }
+        $target[$id].Add($entry)
+    }
+    foreach ($id in @($automation.Keys)) {
+        if (-not $map.ContainsKey($id)) { $map[$id] = New-Object System.Collections.Generic.List[object] }
+        foreach ($entry in $automation[$id]) { $map[$id].Add($entry) }
+    }
+    $script:WinToolXamlTextMap = $map
+    $script:WinToolXamlTextMapSource = $script:WinToolText
+    return $map
+}
+
 function Set-WinToolXamlText {
     param(
         $Root,
@@ -458,6 +490,7 @@ function Set-WinToolXamlText {
             }
         }
     }
+    $textMap = Get-WinToolXamlTextMap
     $visit = New-Object System.Collections.Generic.Queue[object]
     $visit.Enqueue($Root)
     $seen = New-Object System.Collections.Generic.HashSet[int]
@@ -480,59 +513,38 @@ function Set-WinToolXamlText {
             $elementName = [string]$node.Name
         }
 
-        if (-not [string]::IsNullOrWhiteSpace($uid) -or -not [string]::IsNullOrWhiteSpace($elementName)) {
-            $ids = New-Object System.Collections.Generic.List[string]
-            if (-not [string]::IsNullOrWhiteSpace($uid)) { $ids.Add($uid) | Out-Null }
-            if (-not [string]::IsNullOrWhiteSpace($elementName) -and -not $ids.Contains($elementName)) {
-                $ids.Add($elementName) | Out-Null
-            }
-
-            foreach ($id in $ids) {
-                foreach ($pair in @(
-                        @{ Key = "ui.$id.Text"; Property = "Text" },
-                        @{ Key = "ui.$id.Content"; Property = "Content" },
-                        @{ Key = "ui.$id.Title"; Property = "Title" },
-                        @{ Key = "ui.$id.ToolTip"; Property = "ToolTip" },
-                        @{ Key = "ui.$id.Header"; Property = "Header" }
-                    )) {
-                    if (-not (Test-WinToolTextKey -Key $pair.Key) -and -not ($null -ne $script:WinToolEnglishText -and $script:WinToolEnglishText.ContainsKey($pair.Key))) {
-                        continue
+        foreach ($id in @($uid, $elementName)) {
+            if ([string]::IsNullOrWhiteSpace($id) -or -not $textMap.ContainsKey($id)) { continue }
+            foreach ($pair in $textMap[$id]) {
+                $value = Get-WinToolText -Key $pair.Key
+                try {
+                    if ($pair.Property -eq "AutomationName") {
+                        [System.Windows.Automation.AutomationProperties]::SetName($node, $value)
                     }
-                    $value = Get-WinToolText -Key $pair.Key
-                    try {
-                        if ($pair.Property -eq "Content") {
-                            $current = $node.Content
-                            if ($current -is [string] -or $null -eq $current) {
-                                $node.Content = $value
-                            }
-                        }
-                        elseif ($pair.Property -eq "ToolTip") {
-                            $tip = $node.ToolTip
-                            if ($tip -is [string] -or $null -eq $tip) {
-                                $node.ToolTip = $value
-                            }
-                            elseif ($null -ne $tip.PSObject.Properties["Content"] -and $tip.Content -is [string]) {
-                                $tip.Content = $value
-                            }
-                        }
-                        else {
-                            $node.($pair.Property) = $value
+                    elseif ($pair.Property -eq "Content") {
+                        $current = $node.Content
+                        if (($current -is [string] -or $null -eq $current) -and [string]$current -ne $value) {
+                            $node.Content = $value
                         }
                     }
-                    catch {
-                        $null = $_.Exception.Message
+                    elseif ($pair.Property -eq "ToolTip") {
+                        $tip = $node.ToolTip
+                        if ($tip -is [string] -or $null -eq $tip) {
+                            if ([string]$tip -ne $value) { $node.ToolTip = $value }
+                        }
+                        elseif ($null -ne $tip.PSObject.Properties["Content"] -and $tip.Content -is [string]) {
+                            $tip.Content = $value
+                        }
+                    }
+                    elseif ([string]$node.($pair.Property) -ne $value) {
+                        $node.($pair.Property) = $value
                     }
                 }
-                $autoKey = "ui.$id.AutomationName"
-                if ((Test-WinToolTextKey -Key $autoKey) -or ($null -ne $script:WinToolEnglishText -and $script:WinToolEnglishText.ContainsKey($autoKey))) {
-                    try {
-                        [System.Windows.Automation.AutomationProperties]::SetName($node, (Get-WinToolText -Key $autoKey))
-                    }
-                    catch {
-                        $null = $_.Exception.Message
-                    }
+                catch {
+                    $null = $_.Exception.Message
                 }
             }
+            if ($uid -eq $elementName) { break }
         }
 
         $skipChildren = $false
