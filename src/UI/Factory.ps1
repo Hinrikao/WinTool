@@ -170,17 +170,35 @@ function Invoke-WinToolUiEvent {
         $null = & $entry.Action $Source $EventData $entry.Data
     }
     catch {
-        Write-WinToolUiError -Name $name -ErrorRecord $_
+        Write-WinToolUiError -Name $name -ErrorRecord $_ -Source $Source
     }
     finally {
         if ($name -ne "Dispatcher heartbeat") { Exit-WinToolUiWork -Started $started -Name ("ui." + $name) }
     }
 }
 
+function Get-WinToolUiActionLabel {
+    # Handler names are internal English labels ("Save activity"). The error
+    # dialog names the action by the control's own translated text instead.
+    param($Source)
+    if ($null -eq $Source) { return "" }
+    $label = ""
+    try {
+        if ($Source -is [System.Windows.Controls.ContentControl] -and $Source.Content -is [string]) { $label = [string]$Source.Content }
+        if ([string]::IsNullOrWhiteSpace($label) -and $Source -is [System.Windows.DependencyObject]) {
+            $label = [string][System.Windows.Automation.AutomationProperties]::GetName($Source)
+        }
+        if ([string]::IsNullOrWhiteSpace($label) -and $Source -is [System.Windows.FrameworkElement] -and $Source.ToolTip -is [string]) { $label = [string]$Source.ToolTip }
+    }
+    catch { $label = "" }
+    return ($label -replace '\s+', ' ').Trim()
+}
+
 function Write-WinToolUiError {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
-        $ErrorRecord
+        $ErrorRecord,
+        $Source
     )
     if ($null -eq $script:WinToolUiErrors) {
         $script:WinToolUiErrors = New-Object System.Collections.Generic.List[object]
@@ -194,7 +212,7 @@ function Write-WinToolUiError {
     try {
         $detail = Format-WinToolErrorText -ErrorRecord $ErrorRecord -Title (Get-WinToolText "msg.a-wintool-action-failed-n" $Name)
         $logPath = Write-WinToolFailureLog -Text $detail
-        Write-WinToolLog -Message ((Get-WinToolText "msg.n-failed-n-2") -f $Name, $message) -Level "error"
+        Write-WinToolLog -Message ((Get-WinToolText "msg.n-failed-n-2") -f $Name, $message) -Level "error" -Diagnostic
     }
     catch {
         $null = $_.Exception.Message
@@ -211,9 +229,13 @@ function Write-WinToolUiError {
     }
     $script:WinToolUiErrorShown[$Name] = $true
     try {
-        $text = (Get-WinToolText "msg.something-went-wrong-in-n" $Name) + "`r`n`r`n" + $message
+        # The handler name is an internal English label; it goes to the log only.
+        $label = Get-WinToolUiActionLabel -Source $Source
+        if ([string]::IsNullOrWhiteSpace($label)) { $text = Get-WinToolText "msg.something-went-wrong-wintool-still-open" }
+        else { $text = Get-WinToolText "msg.something-went-wrong-in-n" $label }
+        $text += "`r`n`r`n" + $message
         if (-not [string]::IsNullOrWhiteSpace($logPath)) {
-            $text += "`r`n`r`nDetails: " + $logPath
+            $text += "`r`n`r`n" + (Get-WinToolText "msg.details-n" $logPath)
         }
         [System.Windows.MessageBox]::Show($text, "WinTool") | Out-Null
     }

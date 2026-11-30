@@ -25,7 +25,6 @@
   "activity.meta": "{0} - {1}",
   "activity.save": "Salvar relatório",
   "activity.saveFailed": "Não consegui salvar o relatório de atividade.",
-  "activity.saveFilter": "Arquivo de texto (*.txt)",
   "activity.saveTitle": "Salvar relatório de atividade",
   "activity.saved": "O relatório de atividade foi guardado.",
   "activity.show": "Atividade",

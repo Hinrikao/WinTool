@@ -252,3 +252,52 @@ function Format-WinToolActivityReport {
     }
     return ($lines.ToArray() -join [Environment]::NewLine)
 }
+
+function New-WinToolDialogFilter {
+    # File dialog filters are "label|pattern" pairs. Only the label is
+    # translated; the pattern stays in code, so a translation can never break
+    # the format (the pt-BR filter had lost its "|" parts and SaveFileDialog
+    # threw before it opened). Part is key, pattern, key, pattern...
+    param([Parameter(Mandatory = $true)][string[]]$Part)
+    $pieces = New-Object System.Collections.Generic.List[string]
+    for ($i = 0; $i + 1 -lt $Part.Count; $i += 2) {
+        $label = ([string](Get-WinToolText $Part[$i])) -replace '[|]', ' '
+        $pattern = [string]$Part[$i + 1]
+        $pieces.Add(("{0} ({1})" -f $label.Trim(), $pattern))
+        $pieces.Add($pattern)
+    }
+    return ($pieces -join "|")
+}
+
+function Save-WinToolActivityReport {
+    # The report is written from the in-memory activity runs, never from
+    # wintool.log, so a log file held open elsewhere cannot block it.
+    try {
+        $path = [string]$script:WinToolUiSavePath
+        if ([string]::IsNullOrWhiteSpace($path)) {
+            if ($script:WinToolUiQuiet) { return }
+            $dialog = New-Object Microsoft.Win32.SaveFileDialog
+            $dialog.Title = Get-WinToolText "activity.saveTitle"
+            $dialog.Filter = New-WinToolDialogFilter -Part @("filter.textFile", "*.txt", "filter.allFiles", "*.*")
+            $dialog.FileName = "wintool-activity.txt"
+            $dialog.AddExtension = $true
+            $dialog.DefaultExt = ".txt"
+            if ($dialog.ShowDialog($script:WinToolWindow) -ne $true) { return }
+            $path = [string]$dialog.FileName
+        }
+        $text = Format-WinToolActivityReport -Filter ([string]$script:WinToolState.ActivityFilter)
+        $stream = New-Object System.IO.FileStream($path, [System.IO.FileMode]::Create, [System.IO.FileAccess]::Write, ([System.IO.FileShare]::ReadWrite -bor [System.IO.FileShare]::Delete))
+        try {
+            $writer = New-Object System.IO.StreamWriter($stream, (New-Object System.Text.UTF8Encoding($false)))
+            try { $writer.Write($text) } finally { $writer.Dispose() }
+        }
+        finally { $stream.Dispose() }
+        Write-WinToolLog -Message (Get-WinToolText "activity.saved") -Level "ok" -Diagnostic
+    }
+    catch {
+        Write-WinToolLog -Message (Get-WinToolText "msg.activity-save-failed-n" $_.Exception.Message) -Level "warn" -Diagnostic
+        if (-not $script:WinToolUiQuiet -and (Get-Command -Name Show-WinToolToast -ErrorAction SilentlyContinue)) {
+            try { Show-WinToolToast -Title (Get-WinToolText "activity.saveFailed") -Body $_.Exception.Message -Kind "warn" } catch { $null = $_.Exception.Message }
+        }
+    }
+}

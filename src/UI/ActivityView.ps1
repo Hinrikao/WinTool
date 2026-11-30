@@ -419,34 +419,6 @@ function Copy-WinToolActivityReport {
     }
 }
 
-function Save-WinToolActivityReport {
-    if (-not [string]::IsNullOrWhiteSpace($script:WinToolUiSavePath)) {
-        try {
-            Write-WinToolUtf8File -Path $script:WinToolUiSavePath -Text (Format-WinToolActivityReport -Filter ([string]$script:WinToolState.ActivityFilter))
-            Write-WinToolLog -Message (Get-WinToolText "activity.saved") -Level "ok"
-        }
-        catch {
-            Write-WinToolLog -Message (Get-WinToolText "activity.saveFailed") -Level "warn"
-        }
-        return
-    }
-    if ($script:WinToolUiQuiet) { return }
-    $dialog = New-Object Microsoft.Win32.SaveFileDialog
-    $dialog.Title = Get-WinToolText "activity.saveTitle"
-    $dialog.Filter = Get-WinToolText "activity.saveFilter"
-    $dialog.FileName = "wintool-activity.txt"
-    $dialog.AddExtension = $true
-    $dialog.DefaultExt = ".txt"
-    if ($dialog.ShowDialog() -ne $true) { return }
-    try {
-        [System.IO.File]::WriteAllText($dialog.FileName, (Format-WinToolActivityReport -Filter ([string]$script:WinToolState.ActivityFilter)), [System.Text.UTF8Encoding]::new($false))
-        Write-WinToolLog -Message (Get-WinToolText "activity.saved") -Level "ok"
-    }
-    catch {
-        Write-WinToolLog -Message (Get-WinToolText "activity.saveFailed") -Level "warn"
-    }
-}
-
 function Show-WinToolToast {
     param(
         [Parameter(Mandatory = $true)][string]$Title,

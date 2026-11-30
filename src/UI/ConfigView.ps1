@@ -289,7 +289,7 @@ function Invoke-WinToolSaveProfile {
         Write-WinToolLog -Message (Get-WinToolText "drivers.scan.wait") -Level "warn"
         return
     }
-    $path = Select-WinToolDialogFile -Mode Save -Filter "WinTool profile (*.json)|*.json" -FileName "wintool-profile.json" -Title (Get-WinToolText "msg.save-wintool-profile") -DefaultExt ".json"
+    $path = Select-WinToolDialogFile -Mode Save -Filter (New-WinToolDialogFilter -Part @("filter.profile", "*.json")) -FileName "wintool-profile.json" -Title (Get-WinToolText "msg.save-wintool-profile") -DefaultExt ".json"
     if ([string]::IsNullOrWhiteSpace($path)) {
         return
     }
@@ -308,7 +308,7 @@ function Invoke-WinToolLoadProfile {
         Write-WinToolLog -Message (Get-WinToolText "drivers.scan.wait") -Level "warn"
         return
     }
-    $path = Select-WinToolDialogFile -Mode Open -Filter "WinTool profile (*.json)|*.json" -Title (Get-WinToolText "msg.load-wintool-profile")
+    $path = Select-WinToolDialogFile -Mode Open -Filter (New-WinToolDialogFilter -Part @("filter.profile", "*.json")) -Title (Get-WinToolText "msg.load-wintool-profile")
     if ([string]::IsNullOrWhiteSpace($path)) {
         return
     }
@@ -330,7 +330,7 @@ function Invoke-WinToolExportWinget {
         Write-WinToolLog -Message (Get-WinToolText "msg.winget-was-not-found-install-app-installer-from-the-micr") -Level "warn"
         return
     }
-    $path = Select-WinToolDialogFile -Mode Save -Filter "winget package list (*.json)|*.json" -FileName "winget-packages.json" -Title (Get-WinToolText "msg.export-winget-package-list") -DefaultExt ".json"
+    $path = Select-WinToolDialogFile -Mode Save -Filter (New-WinToolDialogFilter -Part @("filter.winget", "*.json")) -FileName "winget-packages.json" -Title (Get-WinToolText "msg.export-winget-package-list") -DefaultExt ".json"
     if ([string]::IsNullOrWhiteSpace($path)) {
         return
     }
@@ -353,7 +353,7 @@ function Invoke-WinToolImportWinget {
         Write-WinToolLog -Message (Get-WinToolText "msg.winget-was-not-found-install-app-installer-from-the-micr") -Level "warn"
         return
     }
-    $path = Select-WinToolDialogFile -Mode Open -Filter "winget package list (*.json)|*.json" -Title (Get-WinToolText "msg.import-winget-package-list")
+    $path = Select-WinToolDialogFile -Mode Open -Filter (New-WinToolDialogFilter -Part @("filter.winget", "*.json")) -Title (Get-WinToolText "msg.import-winget-package-list")
     if ([string]::IsNullOrWhiteSpace($path)) {
         return
     }

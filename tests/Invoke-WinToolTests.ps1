@@ -2457,6 +2457,67 @@ Invoke-WinToolCase -Name "Activity runs format a report and filter warnings" -Bo
     Test-WinToolExpectation -Condition ((Get-WinToolText "activity.count.warning.many" 3) -eq "3 warnings") -Message "Get-WinToolText formats English strings from the central table."
 }
 
+Invoke-WinToolCase -Name "Activity report saves in pt-BR while the log file is being written" -Body {
+    # Reported on pt-BR: "Salvar relatorio" failed with the generic action
+    # error. The pt-BR save filter had lost its "|" parts, so the
+    # SaveFileDialog threw before it opened and nothing reached the log.
+    $savedLang = $script:WinToolLocale
+    $savedPath = $script:WinToolUiSavePath
+    $dir = Join-Path ([IO.Path]::GetTempPath()) ("wintool-save-" + [guid]::NewGuid().ToString("N"))
+    New-Item -ItemType Directory -Path $dir -Force | Out-Null
+    try {
+        foreach ($lang in @("pt-BR", "en")) {
+            Initialize-WinToolLocale -Language $lang -Force | Out-Null
+            foreach ($part in @(, @("filter.textFile", "*.txt", "filter.allFiles", "*.*"), @("filter.profile", "*.json"), @("filter.winget", "*.json"))) {
+                $filter = New-WinToolDialogFilter -Part $part
+                $parts = @($filter -split '\|')
+                Test-WinToolExpectation -Condition ($parts.Count -eq $part.Count -and $parts[1] -eq $part[1]) -Message ($lang + " dialog filter is label|pattern pairs: " + $filter)
+            }
+        }
+        Initialize-WinToolLocale -Language "pt-BR" -Force | Out-Null
+        $script:WinToolText["filter.textFile"] = "Arquivo | quebrado"
+        Test-WinToolExpectation -Condition (@((New-WinToolDialogFilter -Part @("filter.textFile", "*.txt")) -split '\|').Count -eq 2) -Message "A '|' in a translated label cannot break the filter."
+        Initialize-WinToolLocale -Language "pt-BR" -Force | Out-Null
+
+        $script:WinToolState = @{}
+        Initialize-WinToolActivityState
+        Start-WinToolActivity -Title (Get-WinToolText "button.scanDrivers") | Out-Null
+        Add-WinToolActivityStep -Status "ok" -Message (Get-WinToolText "drivers.scan.listed" 3) | Out-Null
+        Complete-WinToolActivity -Summary "ok" -Status "ok" | Out-Null
+        $target = Join-Path $dir "wintool-activity.txt"
+        # Another writer keeps the target open (like a logger or an editor
+        # that shares access); the save must still go through.
+        [IO.File]::WriteAllText($target, "old")
+        $holder = New-Object System.IO.FileStream($target, [IO.FileMode]::Open, [IO.FileAccess]::ReadWrite, ([IO.FileShare]::ReadWrite -bor [IO.FileShare]::Delete))
+        $logPath = Join-Path $dir "wintool.log"
+        $logger = [powershell]::Create()
+        $null = $logger.AddScript({ param($path) for ($i = 0; $i -lt 400; $i++) { [IO.File]::AppendAllText($path, ("linha " + $i + [Environment]::NewLine)) } }).AddArgument($logPath)
+        $async = $logger.BeginInvoke()
+        try {
+            $script:WinToolUiSavePath = $target
+            Save-WinToolActivityReport
+        }
+        finally {
+            $holder.Dispose()
+            $null = $logger.EndInvoke($async)
+            $logger.Dispose()
+        }
+        $saved = [IO.File]::ReadAllText($target)
+        Test-WinToolExpectation -Condition ($saved.Contains((Get-WinToolText "button.scanDrivers")) -and -not $saved.StartsWith("old")) -Message "The pt-BR activity report is written while the file is shared and the log is busy."
+
+        $script:WinToolUiSavePath = Join-Path $dir "missing-folder\no\report.txt"
+        $failed = $true
+        try { Save-WinToolActivityReport; $failed = $false } catch { $failed = $true }
+        Test-WinToolExpectation -Condition (-not $failed) -Message "A failed activity save is handled inside the action, not by the generic error dialog."
+    }
+    finally {
+        $script:WinToolUiSavePath = $savedPath
+        if (-not [string]::IsNullOrWhiteSpace([string]$savedLang)) { Initialize-WinToolLocale -Language $savedLang -Force | Out-Null }
+        else { Initialize-WinToolLocale -Language en -Force | Out-Null }
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+}
+
 Invoke-WinToolCase -Name "Driver header, display advice, and runtime rows only count real results" -Body {
     Test-WinToolExpectation -Condition ((Format-WinToolDriverHeader -Outdated 0 -Missing 0 -Runtime 0) -eq "No outdated or missing drivers were found.") -Message "A completed scan with nothing to do has a clear header."
     Test-WinToolExpectation -Condition ((Format-WinToolDriverHeader -Outdated 1 -Missing 0 -Runtime 0) -eq "1 device driver is outdated.") -Message "A single outdated driver is singular."

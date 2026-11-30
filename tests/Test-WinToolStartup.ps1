@@ -6,11 +6,14 @@
 .SYNOPSIS
     Open the real WinTool window on PowerShell 7, time startup, and fail on a crash.
 .DESCRIPTION
-    Runs ShowDialog for 20 seconds with a dispatcher heartbeat, prints a phase
+    Runs ShowDialog for about 40 seconds with a dispatcher heartbeat, prints a phase
     table and any dispatcher gaps, captures the first painted frame, and fails
     if that frame is a white window or if an exception escapes the dispatcher.
     Fails if the first frame is over 2000 ms, if a dispatcher gap exceeds
-    200 ms in the first 20 seconds, or if Home analysis does not finish.
+    its budget, or if Home analysis does not finish. It then clicks every
+    sidebar item (first visit, repeat visit, and Terminal during a Tweaks
+    state read) and fails when a click is not drawn within its budget or the
+    page freezes right after it is drawn.
 #>
 $ErrorActionPreference = "Stop"
 
@@ -199,6 +202,15 @@ $script:StartupEnglish = New-Object System.Collections.Generic.List[string]
 $script:TerminalOpenMs = -1
 $script:StartupHarness = New-Object System.Collections.Generic.List[object]
 $script:TerminalOpenAt = -1
+$script:NavClickLog = New-Object System.Collections.Generic.List[string]
+$script:NavClickIndex = 0
+$script:StartupHarnessDone = $false
+$script:NavClicks = New-Object System.Collections.Generic.List[object]
+foreach ($navView in @("Install", "Tweaks", "Drivers", "Updates", "Fixes", "Features", "Config", "Home")) { [void]$script:NavClicks.Add(@($navView, "first")) }
+foreach ($navView in @("Terminal", "Install", "Tweaks", "Drivers", "Updates", "Fixes", "Features", "Config", "Home")) { [void]$script:NavClicks.Add(@($navView, "repeat")) }
+[void]$script:NavClicks.Add(@("Tweaks", "repeat"))
+[void]$script:NavClicks.Add(@("Terminal", "during Tweaks read"))
+[void]$script:NavClicks.Add(@("Home", "repeat"))
 
 try {
     $window = New-WinToolWindow -DeferViews
@@ -233,11 +245,14 @@ try {
                     $script:StartupSteps.Interval = [TimeSpan]::FromSeconds(1)
                 }
                 elseif ($script:StartupStep -eq 2) {
+                    # A real sidebar click: the radio's Checked event runs the
+                    # nav handler, as a mouse click does.
                     $script:TerminalOpenAt = [int]$script:WinToolStartupStamp.ElapsedMilliseconds
+                    $script:WinToolNavHistory = $null
                     $clock = [System.Diagnostics.Stopwatch]::StartNew()
-                    Switch-WinToolView -Name "Terminal"
-                    $script:WinToolWindow.UpdateLayout()
+                    (Get-WinToolUi -Name "NavTerminal").IsChecked = $true
                     $script:TerminalOpenMs = [int]$clock.ElapsedMilliseconds
+                    [void]$script:NavClickLog.Add("first")
                     $script:StartupSteps.Interval = [TimeSpan]::FromSeconds(3)
                 }
                 elseif ($script:StartupStep -eq 3) {
@@ -245,6 +260,21 @@ try {
                         foreach ($text in @(Get-WinToolStartupEnglishText -Root $script:WinToolWindow)) { [void]$script:StartupEnglish.Add("Terminal: " + $text) }
                     }
                     Save-WinToolStartupShot -Name "terminal"
+                    $script:StartupSteps.Interval = [TimeSpan]::FromMilliseconds(900)
+                }
+                elseif ($script:NavClickIndex -lt $script:NavClicks.Count) {
+                    # Click every sidebar item: the first round opens each page
+                    # for the first time, the second is a repeat visit, and the
+                    # last pair opens Terminal while a Tweaks state read runs.
+                    $click = $script:NavClicks[$script:NavClickIndex]
+                    $script:NavClickIndex++
+                    (Get-WinToolUi -Name ("Nav" + $click[0])).IsChecked = $true
+                    [void]$script:NavClickLog.Add($click[1])
+                    $next = 900
+                    if ($script:NavClickIndex -lt $script:NavClicks.Count -and $script:NavClicks[$script:NavClickIndex][1] -eq "during Tweaks read") { $next = 150 }
+                    $script:StartupSteps.Interval = [TimeSpan]::FromMilliseconds($next)
+                }
+                else {
                     # Every other page, as a user would open it.
                     foreach ($view in @("Install", "Tweaks", "Drivers", "Updates", "Fixes", "Features", "Config")) {
                         Switch-WinToolView -Name $view
@@ -256,17 +286,18 @@ try {
                     }
                     Switch-WinToolView -Name "Home"
                     $script:StartupSteps.Stop()
+                    $script:StartupHarnessDone = $true
                 }
             }
             catch { [void]$script:StartupErrors.Add("Startup step " + $script:StartupStep + ": " + $_.Exception.Message) }
-            if ($script:StartupStep -ne 2) {
+            if ($script:StartupStep -eq 1 -or $script:StartupStep -eq 3 -or $script:StartupHarnessDone) {
                 # Screenshots and the text scan are test work, not WinTool work.
                 [void]$script:StartupHarness.Add(@($harnessStart, [int]$script:WinToolStartupStamp.ElapsedMilliseconds))
             }
         })
     $script:StartupSteps.Start()
     $timer = New-Object System.Windows.Threading.DispatcherTimer
-    $timer.Interval = [TimeSpan]::FromSeconds(24)
+    $timer.Interval = [TimeSpan]::FromSeconds(42)
     $timer.add_Tick({
             $timer.Stop()
             if ($null -ne $script:WinToolWindow) { $script:WinToolWindow.Close() }
@@ -314,6 +345,37 @@ if ($null -ne $script:WinToolState -and $null -ne $script:WinToolState.Home) {
 }
 
 Write-Output ("Terminal first open: {0} ms on the UI thread (at {1} ms)." -f $script:TerminalOpenMs, $script:TerminalOpenAt)
+# Click to first drawn frame (CompositionTarget.Rendering) for every sidebar
+# click, and the longest frame gap in the 600 ms after it.
+$navHistory = @()
+if ($null -ne $script:WinToolNavHistory) { $navHistory = @($script:WinToolNavHistory.ToArray()) }
+$renderBudget = 100
+$gapAfterBudget = 150
+if ($env:GITHUB_ACTIONS -eq "true") { $renderBudget = 250; $gapAfterBudget = 400 }
+$firstBudget = 1500
+$navOver = New-Object System.Collections.Generic.List[string]
+$clickCount = [Math]::Min($script:NavClickLog.Count, $navHistory.Count)
+for ($i = 0; $i -lt $navHistory.Count; $i++) {
+    $entry = $navHistory[$i]
+    $kind = "harness"
+    if ($i -lt $script:NavClickLog.Count) { $kind = $script:NavClickLog[$i] }
+    Write-Output ("Nav click {0,-9} {1,-20} drawn {2,5} ms, longest frame gap after {3,4} ms" -f $entry.Name, $kind, [int]$entry.RenderMs, [int]$entry.FrameGapMs)
+    if ($i -ge $clickCount) { continue }
+    $budget = $renderBudget
+    if ($kind -eq "first") { $budget = $firstBudget }
+    if ([int]$entry.RenderMs -gt $budget) { $navOver.Add(("{0} ({1}) drawn in {2} ms > {3}" -f $entry.Name, $kind, [int]$entry.RenderMs, $budget)) }
+    if ($kind -ne "first" -and [int]$entry.FrameGapMs -gt $gapAfterBudget) { $navOver.Add(("{0} ({1}) froze {2} ms after it was drawn > {3}" -f $entry.Name, $kind, [int]$entry.FrameGapMs, $gapAfterBudget)) }
+}
+if ($script:NavClickLog.Count -lt ($script:NavClicks.Count + 1)) {
+    $navOver.Add(("only {0} of {1} sidebar clicks ran" -f $script:NavClickLog.Count, ($script:NavClicks.Count + 1)))
+}
+if ($navHistory.Count -lt $script:NavClickLog.Count) {
+    $navOver.Add(("only {0} of {1} sidebar clicks reached a drawn frame" -f $navHistory.Count, $script:NavClickLog.Count))
+}
+if ($navOver.Count -gt 0) {
+    [void]$script:StartupErrors.Add("Sidebar click to render: " + ($navOver -join "; "))
+}
+
 if ($script:StartupEnglish.Count -gt 0) {
     [void]$script:StartupErrors.Add("English text in the pt-BR window: " + ((@($script:StartupEnglish) | Select-Object -Unique) -join " | "))
 }

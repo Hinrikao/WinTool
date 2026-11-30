@@ -197,6 +197,11 @@ def main() -> int:
             if key not in EN:
                 problems.append(f"{loc.name}: extra key {key}")
                 continue
+            if key.startswith("filter.") and ("|" in value or "*." in value):
+                problems.append(f"{loc.name}:{key}: a dialog filter label must not hold '|' or a pattern (patterns stay in code)")
+            if EN[key].count("|") != value.count("|"):
+                # Dialog filters are "label|pattern" pairs; a lost "|" throws.
+                problems.append(f"{loc.name}:{key}: '|' count {value.count('|')} != {EN[key].count('|')} in English")
             en_ph = re.findall(r"\{(\d+)\}", EN[key])
             loc_ph = re.findall(r"\{(\d+)\}", value)
             if en_ph != loc_ph:

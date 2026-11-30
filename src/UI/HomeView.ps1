@@ -713,6 +713,13 @@ function Start-WinToolHomeAnimation {
 function Update-WinToolHomeAnimation {
     # While analyzing the arc grows and shrinks; afterwards it eases to the score.
     $hs = $script:WinToolState.Home
+    if ([string]$script:WinToolState.ActiveView -ne "" -and [string]$script:WinToolState.ActiveView -ne "Home") {
+        # A 16 ms timer on a hidden page only competes with the page on screen.
+        # Coming back to Home starts it again.
+        $script:WinToolState.HomeAnimTimer.Stop()
+        if ($hs.Phase -ne "analyzing") { Set-WinToolHomeArc -Angle $hs.ArcTarget }
+        return
+    }
     if ($hs.Phase -eq "analyzing") {
         $t = ([DateTime]::Now - [datetime]$hs.AnimStart).TotalSeconds
         $wave = 0.5 - 0.5 * [Math]::Cos(2 * [Math]::PI * $t / 2.4)

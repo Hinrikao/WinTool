@@ -302,6 +302,56 @@ Invoke-WinToolCompatStep -Name "Tweak changes run in a background job" -Body {
     }
 }
 
+Invoke-WinToolCompatStep -Name "Save dialogs accept every translated filter and the report saves while the log is written" -Body {
+    # pt-BR "Salvar relatorio" failed: its filter had no "|" parts and the
+    # SaveFileDialog threw ArgumentException before it opened.
+    Add-Type -AssemblyName PresentationFramework
+    # Every filter WinTool passes to a dialog, built in both cultures.
+    $filterParts = @(, @("filter.textFile", "*.txt", "filter.allFiles", "*.*"), @("filter.profile", "*.json"), @("filter.winget", "*.json"))
+    try {
+        foreach ($lang in @("en", "pt-BR")) {
+            Initialize-WinToolLocale -Language $lang -Force | Out-Null
+            foreach ($part in $filterParts) {
+                $save = New-Object Microsoft.Win32.SaveFileDialog
+                $save.Filter = New-WinToolDialogFilter -Part $part
+                $open = New-Object Microsoft.Win32.OpenFileDialog
+                $open.Filter = New-WinToolDialogFilter -Part $part
+            }
+        }
+        Initialize-WinToolLocale -Language "pt-BR" -Force | Out-Null
+        $script:WinToolState = @{}
+        Initialize-WinToolActivityState
+        Start-WinToolActivity -Title (Get-WinToolText "button.scanDrivers") | Out-Null
+        Add-WinToolActivityStep -Status "ok" -Message (Get-WinToolText "drivers.scan.listed" 3) | Out-Null
+        Complete-WinToolActivity -Summary "ok" -Status "ok" | Out-Null
+        $dir = Join-Path ([IO.Path]::GetTempPath()) ("wintool-compat-save-" + [guid]::NewGuid().ToString("N"))
+        New-Item -ItemType Directory -Path $dir -Force | Out-Null
+        $target = Join-Path $dir "wintool-activity.txt"
+        $logPath = Join-Path $dir "wintool.log"
+        $logger = [powershell]::Create()
+        $null = $logger.AddScript({ param($path) for ($i = 0; $i -lt 2000; $i++) { try { [IO.File]::AppendAllText($path, ("linha " + $i + [Environment]::NewLine)) } catch { $null = $_ } } }).AddArgument($logPath)
+        $async = $logger.BeginInvoke()
+        try {
+            $script:WinToolUiSavePath = $target
+            for ($i = 0; $i -lt 20; $i++) {
+                Write-WinToolDiagnosticLine -Line ("compat " + $i) -Path $logPath
+                Save-WinToolActivityReport
+            }
+        }
+        finally {
+            $script:WinToolUiSavePath = $null
+            $null = $logger.EndInvoke($async)
+            $logger.Dispose()
+        }
+        $saved = [IO.File]::ReadAllText($target)
+        if (-not $saved.Contains((Get-WinToolText "button.scanDrivers"))) { throw "The pt-BR activity report was not written." }
+        Remove-Item -LiteralPath $dir -Recurse -Force -ErrorAction SilentlyContinue
+    }
+    finally {
+        Initialize-WinToolLocale -Language en -Force | Out-Null
+    }
+}
+
 if ($failures.Count -gt 0) {
     foreach ($failure in $failures) { Write-Output ("FAILED: " + $failure) }
     throw ("{0} compatibility check(s) failed on PowerShell {1}." -f $failures.Count, $edition)

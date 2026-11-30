@@ -25,7 +25,6 @@
   "activity.meta": "{0} - {1}",
   "activity.save": "Save report",
   "activity.saveFailed": "Could not save the activity report.",
-  "activity.saveFilter": "Text file (*.txt)|*.txt|All files (*.*)|*.*",
   "activity.saveTitle": "Save activity report",
   "activity.saved": "The activity report was saved.",
   "activity.show": "Activity",
@@ -1620,5 +1619,13 @@
   "msg.startup-source-folder-all": "Startup folder, all users",
   "msg.turned-on-font-ligatures-for-all-profiles": "Turned on font ligatures (calt, liga) for all Windows Terminal profiles.",
   "msg.also-updated-n-profiles-with-own-font-features": " Also updated {0} profile(s) with their own font features.",
-  "catalog.terminal.prompt.oh-my-zsh.name": "Oh My Zsh theme"
+  "catalog.terminal.prompt.oh-my-zsh.name": "Oh My Zsh theme",
+  "msg.nav-n-rendered-in-nms-gap-nms": "Nav: {0} drawn in {1} ms (longest frame gap after it {2} ms)",
+  "msg.activity-save-failed-n": "Could not save the activity report. {0}",
+  "msg.something-went-wrong-wintool-still-open": "Something went wrong. WinTool is still open.",
+  "msg.details-n": "Details: {0}",
+  "filter.textFile": "Text file",
+  "filter.allFiles": "All files",
+  "filter.profile": "WinTool profile",
+  "filter.winget": "winget package list"
 }

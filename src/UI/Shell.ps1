@@ -285,10 +285,53 @@ function Complete-WinToolNavTiming {
     $ms = [int][Math]::Round($elapsed)
     if ($ms -lt 0) { $ms = 0 }
     $script:WinToolState.NavMilliseconds = $ms
-    Write-WinToolLog -Message ((Get-WinToolText "msg.nav-n-shown-in-nms") -f $Name, $ms) -Level "info" -Diagnostic
     $safe = ($Name -replace "[^A-Za-z]", "")
     $follow = [scriptblock]::Create(("Complete-WinToolNavFollowUp -Name '{0}'" -f $safe))
     $null = $script:WinToolWindow.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::Background, [System.Action]$follow)
+}
+
+function Start-WinToolNavRenderWatch {
+    # Click to rendered frame, measured on CompositionTarget.Rendering (the
+    # frames WPF actually draws), plus the longest frame gap in the next
+    # 600 ms, which catches work that freezes the page right after it shows.
+    # The old "shown in" number stopped at the Loaded callback and missed that.
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][long]$Stamp
+    )
+    if ($script:WinToolShuttingDown -or $null -eq $script:WinToolWindow) { return }
+    if ($null -ne $script:WinToolNavWatch) { Stop-WinToolNavRenderWatch }
+    $script:WinToolNavWatch = @{ Name = $Name; Stamp = [int64]$Stamp; First = -1; Last = -1; MaxGap = 0 }
+    if ($null -eq $script:WinToolNavRenderHandler) {
+        $script:WinToolNavRenderHandler = [System.EventHandler]{ param($source, $eventData) $null = $source, $eventData; Update-WinToolNavRenderWatch }
+    }
+    [System.Windows.Media.CompositionTarget]::add_Rendering($script:WinToolNavRenderHandler)
+    $script:WinToolNavRenderHooked = $true
+}
+
+function Update-WinToolNavRenderWatch {
+    $watch = $script:WinToolNavWatch
+    if ($null -eq $watch) { Stop-WinToolNavRenderWatch; return }
+    $now = [int](([System.Diagnostics.Stopwatch]::GetTimestamp() - [int64]$watch.Stamp) * 1000.0 / [System.Diagnostics.Stopwatch]::Frequency)
+    if ([int]$watch.First -lt 0) { $watch.First = $now }
+    elseif (($now - [int]$watch.Last) -gt [int]$watch.MaxGap) { $watch.MaxGap = $now - [int]$watch.Last }
+    $watch.Last = $now
+    if ($now -ge ([int]$watch.First + 600)) { Stop-WinToolNavRenderWatch }
+}
+
+function Stop-WinToolNavRenderWatch {
+    if ([bool]$script:WinToolNavRenderHooked) {
+        # Rendering keeps WPF drawing every frame, so it is only hooked while measuring.
+        try { [System.Windows.Media.CompositionTarget]::remove_Rendering($script:WinToolNavRenderHandler) } catch { $null = $_.Exception.Message }
+        $script:WinToolNavRenderHooked = $false
+    }
+    $watch = $script:WinToolNavWatch
+    $script:WinToolNavWatch = $null
+    if ($null -eq $watch -or [int]$watch.First -lt 0) { return }
+    $result = [pscustomobject]@{ Name = [string]$watch.Name; RenderMs = [int]$watch.First; FrameGapMs = [int]$watch.MaxGap }
+    if ($null -eq $script:WinToolNavHistory) { $script:WinToolNavHistory = New-Object System.Collections.Generic.List[object] }
+    [void]$script:WinToolNavHistory.Add($result)
+    Write-WinToolLog -Message (Get-WinToolText "msg.nav-n-rendered-in-nms-gap-nms" $result.Name $result.RenderMs $result.FrameGapMs) -Level "info" -Diagnostic
 }
 
 function Start-WinToolSurfaceTiming {
@@ -355,6 +398,10 @@ function Complete-WinToolNavFollowUp {
     if ([string]$script:WinToolState.ActiveView -ne $Name) { return }
     if ($Name -eq "Tweaks" -or $Name -eq "Config") {
         Start-WinToolTweakStateRead
+    }
+    if ($Name -eq "Home" -and $null -ne $script:WinToolState.Home -and $null -ne $script:WinToolState.HomeAnimTimer) {
+        $hs = $script:WinToolState.Home
+        if ($hs.Phase -eq "analyzing" -or [Math]::Abs([double]$hs.ArcTarget - [double]$hs.Arc) -ge 0.4) { Start-WinToolHomeAnimation }
     }
     if ($Name -eq "Config") {
         Update-WinToolProfileSummary
@@ -580,6 +627,8 @@ function Switch-WinToolView {
         [Parameter(Mandatory = $true)][string]$Name
     )
     if ($script:WinToolShuttingDown) { return }
+    # Click to drawn frame includes building the page on its first visit.
+    $clickStamp = [System.Diagnostics.Stopwatch]::GetTimestamp()
     # The click only changes which page is on top. A page that has been shown
     # stays Visible at opacity 0, because collapsing it throws its layout away
     # and the next visit measures the whole tree inside the click.
@@ -598,7 +647,17 @@ function Switch-WinToolView {
             $element.Visibility = "Visible"
             $element.IsHitTestVisible = $true
             [System.Windows.Controls.Panel]::SetZIndex($element, 2)
-            Start-WinToolSlide -Element $element -FromX 8 -ToX 0 -Milliseconds 150
+            # No fade or slide: the page starts at opacity 0 in a fade, so any
+            # work right after the click (follow-ups, timers, a job result)
+            # froze it invisible for a second or more. It shows at full
+            # opacity in the first frame.
+            $element.BeginAnimation([System.Windows.UIElement]::OpacityProperty, $null)
+            $pageShift = $element.RenderTransform
+            if ($pageShift -is [System.Windows.Media.TranslateTransform]) {
+                $pageShift.BeginAnimation([System.Windows.Media.TranslateTransform]::XProperty, $null)
+                $pageShift.X = 0
+            }
+            $element.Opacity = 1
             if ($shown -notcontains $view) {
                 $script:WinToolState.ViewShown = @($script:WinToolState.ViewShown) + $view
             }
@@ -624,6 +683,7 @@ function Switch-WinToolView {
         }
     }
     try { $null = $script:WinToolWindow.Focus() } catch { $null = $_.Exception.Message }
+    Start-WinToolNavRenderWatch -Name $Name -Stamp $clickStamp
     $safe = ($Name -replace "[^A-Za-z]", "")
     $callback = [scriptblock]::Create(("Complete-WinToolNavTiming -Name '{0}' -Stamp {1}" -f $safe, [int64]$stamp))
     $null = $script:WinToolWindow.Dispatcher.BeginInvoke([System.Windows.Threading.DispatcherPriority]::Loaded, [System.Action]$callback)
