@@ -245,6 +245,15 @@ try {
                         foreach ($text in @(Get-WinToolStartupEnglishText -Root $script:WinToolWindow)) { [void]$script:StartupEnglish.Add("Terminal: " + $text) }
                     }
                     Save-WinToolStartupShot -Name "terminal"
+                    # Every other page, as a user would open it.
+                    foreach ($view in @("Install", "Tweaks", "Drivers", "Updates", "Fixes", "Features", "Config")) {
+                        Switch-WinToolView -Name $view
+                        $script:WinToolWindow.UpdateLayout()
+                        if ($script:StartupTag -eq "pt-BR") {
+                            foreach ($text in @(Get-WinToolStartupEnglishText -Root (Get-WinToolUi -Name ("View" + $view)))) { [void]$script:StartupEnglish.Add($view + ": " + $text) }
+                        }
+                        Save-WinToolStartupShot -Name $view.ToLowerInvariant()
+                    }
                     Switch-WinToolView -Name "Home"
                     $script:StartupSteps.Stop()
                 }
@@ -257,7 +266,7 @@ try {
         })
     $script:StartupSteps.Start()
     $timer = New-Object System.Windows.Threading.DispatcherTimer
-    $timer.Interval = [TimeSpan]::FromSeconds(20)
+    $timer.Interval = [TimeSpan]::FromSeconds(24)
     $timer.add_Tick({
             $timer.Stop()
             if ($null -ne $script:WinToolWindow) { $script:WinToolWindow.Close() }
