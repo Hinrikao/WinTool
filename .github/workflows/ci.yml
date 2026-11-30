@@ -48,7 +48,7 @@ jobs:
 
       - name: Exercise every tab and action
         shell: pwsh
-        timeout-minutes: 45
+        timeout-minutes: 15
         run: pwsh -STA -NoProfile -ExecutionPolicy Bypass -File .\tests\Test-WinToolFeatures.ps1
 
       - name: Hand off from Windows PowerShell 5.1 to PowerShell 7

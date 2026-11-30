@@ -53,6 +53,36 @@ $script:WinToolHomeReduceMotion = $true
 $script:FeatureRows = New-Object System.Collections.Generic.List[object]
 $script:FeatureFailed = New-Object System.Collections.Generic.List[string]
 
+# A watchdog on its own thread. When one action blocks the UI thread, the run
+# stops with that action's name instead of hanging until the job times out.
+Add-Type -TypeDefinition @'
+using System;
+using System.Threading;
+public static class WinToolFeatureWatch {
+    static Timer timer;
+    static string current = "";
+    public static void Arm(string name, int seconds, bool announce) {
+        current = name;
+        if (timer == null) { timer = new Timer(Fire); }
+        timer.Change(seconds * 1000, Timeout.Infinite);
+        if (announce) { Console.Out.WriteLine("ACTION   " + name + " (limit " + seconds + " s)"); Console.Out.Flush(); }
+    }
+    public static void Disarm() {
+        if (timer != null) { timer.Change(Timeout.Infinite, Timeout.Infinite); }
+    }
+    static void Fire(object state) {
+        Console.Out.WriteLine("FEATURE  FAIL            Timed out: '" + current + "' did not finish in time; the UI thread is blocked.");
+        Console.Out.Flush();
+        System.Diagnostics.Process.GetCurrentProcess().Kill();
+    }
+}
+'@
+
+function Set-WinToolFeatureWatch {
+    param([Parameter(Mandatory = $true)][string]$Name, [int]$Seconds = 60, [switch]$Quiet)
+    [WinToolFeatureWatch]::Arm($Name, $Seconds, -not $Quiet)
+}
+
 function Add-WinToolFeatureResult {
     param(
         [Parameter(Mandatory = $true)][string]$Name,
@@ -321,6 +351,7 @@ Add-WinToolFeatureResult -Name "UI test seams (confirm, folder, file, history)" 
 $script:WinToolUiQuiet = $true
 
 # --- window ---
+Set-WinToolFeatureWatch -Name "window" -Seconds 120
 
 $window = New-WinToolWindow
 Enable-WinToolLogPump
@@ -342,6 +373,7 @@ if (Get-Command -Name Start-WinToolPostRenderHeartbeat -ErrorAction SilentlyCont
 }
 
 # --- Home ---
+Set-WinToolFeatureWatch -Name "Home" -Seconds 120
 try {
     Switch-WinToolView -Name "Home"
     $null = Wait-WinToolFeature -TimeoutMs 5000 -Until { $null -ne (Get-WinToolUi -Name "HomeChecks") -and (Get-WinToolUi -Name "HomeChecks").Children.Count -gt 0 }
@@ -393,6 +425,7 @@ catch {
 }
 
 # --- Install ---
+Set-WinToolFeatureWatch -Name "Install" -Seconds 180
 try {
     Switch-WinToolView -Name "Install"
     $null = Wait-WinToolFeature -TimeoutMs 8000 -Until { @($script:WinToolState.AppRows).Count -gt 0 }
@@ -465,6 +498,7 @@ catch {
 }
 
 # --- Tweaks ---
+Set-WinToolFeatureWatch -Name "Tweaks" -Seconds 120
 try {
     Switch-WinToolView -Name "Tweaks"
     $catalog = Get-WinToolTweakCatalog
@@ -525,6 +559,7 @@ catch {
 }
 
 # --- Terminal ---
+Set-WinToolFeatureWatch -Name "Terminal" -Seconds 120
 try {
     Switch-WinToolView -Name "Terminal"
     foreach ($name in @("TerminalModeAdvanced", "TerminalModeSimple", "TerminalFilterAll", "TerminalFilterPowerline", "TerminalFilterMinimal", "TerminalFilterNoNerd")) {
@@ -605,6 +640,7 @@ catch {
 }
 
 # --- Drivers ---
+Set-WinToolFeatureWatch -Name "Drivers" -Seconds 180
 try {
     Switch-WinToolView -Name "Drivers"
     foreach ($name in @("DriversModeSimple", "DriversModeAdvanced", "DriversModeTools")) {
@@ -686,6 +722,7 @@ catch {
 }
 
 # --- Updates ---
+Set-WinToolFeatureWatch -Name "Updates" -Seconds 120
 try {
     Switch-WinToolView -Name "Updates"
     $revert = Get-WinToolUi -Name "RevertUpdateMode"
@@ -704,6 +741,7 @@ catch {
 }
 
 # --- Fixes ---
+Set-WinToolFeatureWatch -Name "Fixes" -Seconds 120
 try {
     Switch-WinToolView -Name "Fixes"
     $fixes = @(Get-WinToolNote -Object (Get-WinToolFixCatalog) -Name "fixes" -Default @())
@@ -723,6 +761,7 @@ catch {
 }
 
 # --- Features (TelnetClient) ---
+Set-WinToolFeatureWatch -Name "Features (TelnetClient)" -Seconds 240
 try {
     Switch-WinToolView -Name "Features"
     if (-not (Get-Command -Name Get-WindowsOptionalFeature -ErrorAction SilentlyContinue) -and -not (Get-Command -Name dism.exe -ErrorAction SilentlyContinue)) {
@@ -800,6 +839,7 @@ catch {
 }
 
 # --- Config locales and preferences ---
+Set-WinToolFeatureWatch -Name "Config locales and preferences" -Seconds 120
 try {
     Switch-WinToolView -Name "Config"
     $box = Get-WinToolUi -Name "ConfigLanguage"
@@ -885,6 +925,7 @@ catch {
 }
 
 # --- Activity ---
+Set-WinToolFeatureWatch -Name "Activity" -Seconds 120
 try {
     $null = Wait-WinToolFeature -TimeoutMs 180000 -Until { -not [bool]$script:WinToolState.Busy }
     if (-not [bool]$script:WinToolState.ActivityReady) {
@@ -931,6 +972,7 @@ catch {
 }
 
 # --- Elevated helper and single-instance ---
+Set-WinToolFeatureWatch -Name "Elevated helper and single-instance" -Seconds 120
 try {
     if (Get-Command -Name Test-WinToolAdministrator -ErrorAction SilentlyContinue) {
         $admin = [bool](Test-WinToolAdministrator)
@@ -956,6 +998,7 @@ catch {
 }
 
 # --- Click every remaining button (quiet confirmations) ---
+Set-WinToolFeatureWatch -Name "Click every remaining button (quiet confirmations)" -Seconds 120
 $script:WinToolUiConfirm = $false
 $script:WinToolUiFolder = $null
 $script:WinToolUiFilePath = $null
@@ -1030,6 +1073,7 @@ try {
         if ($null -eq $control) { continue }
         $eventName = [string]$entry.EventName
         $gapIndex = $script:WinToolDispatcherGaps.Count
+        Set-WinToolFeatureWatch -Name ("button sweep: " + $handlerName + " (" + $eventName + ")") -Seconds 60 -Quiet
         $actionTime = [System.Diagnostics.Stopwatch]::StartNew()
         if ($eventName -eq "Click") {
             $clickEvent = [System.Windows.Controls.Primitives.ButtonBase]::ClickEvent
@@ -1100,6 +1144,7 @@ finally {
 }
 
 # --- Unwired buttons ---
+Set-WinToolFeatureWatch -Name "Unwired buttons" -Seconds 120
 try {
     $wired = [System.Collections.Generic.HashSet[int]]::new()
     foreach ($handler in $script:WinToolUiHandlers) {
@@ -1132,6 +1177,7 @@ catch {
 }
 
 # --- pt-BR leftovers and clipped chrome after a full walk ---
+Set-WinToolFeatureWatch -Name "pt-BR leftovers and clipped chrome after a full walk" -Seconds 120
 try {
     $box = Get-WinToolUi -Name "ConfigLanguage"
     foreach ($candidate in $box.Items) {
@@ -1169,6 +1215,7 @@ catch {
 }
 
 # --- Close and terminal restore ---
+Set-WinToolFeatureWatch -Name "Close and terminal restore" -Seconds 120
 try {
     $script:WinToolSessionExit = $false
     $hasRestore = (Get-Command -Name Test-WinToolConsoleShouldRestore -ErrorAction SilentlyContinue) -and (Get-Command -Name Complete-WinToolLaunchHostRestore -ErrorAction SilentlyContinue)
@@ -1187,6 +1234,7 @@ catch {
 }
 
 try { Stop-WinToolBackgroundWork } catch { $null = $_.Exception.Message }
+[WinToolFeatureWatch]::Disarm()
 
 Write-Output ""
 Write-Output "----- feature results -----"
