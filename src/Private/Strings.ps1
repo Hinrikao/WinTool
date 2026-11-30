@@ -616,6 +616,7 @@ function Set-WinToolCatalogLocale {
             foreach ($prompt in @(Get-WinToolNote -Object $Catalog -Name "prompts" -Default @())) {
                 $promptId = [string](Get-WinToolNote -Object $prompt -Name "id" -Default "")
                 & $set $prompt "summary" "catalog.terminal.prompt.$promptId.summary"
+                & $set $prompt "name" "catalog.terminal.prompt.$promptId.name"
             }
             foreach ($extra in @(Get-WinToolNote -Object $Catalog -Name "extras" -Default @())) {
                 $eid = [string](Get-WinToolNote -Object $extra -Name "id" -Default "")

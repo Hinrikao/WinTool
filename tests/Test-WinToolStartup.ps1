@@ -197,6 +197,7 @@ function Get-WinToolStartupEnglishText {
 
 $script:StartupEnglish = New-Object System.Collections.Generic.List[string]
 $script:TerminalOpenMs = -1
+$script:StartupHarness = New-Object System.Collections.Generic.List[object]
 $script:TerminalOpenAt = -1
 
 try {
@@ -222,6 +223,7 @@ try {
     $script:StartupStep = 0
     $script:StartupSteps.add_Tick({
             $script:StartupStep++
+            $harnessStart = [int]$script:WinToolStartupStamp.ElapsedMilliseconds
             try {
                 if ($script:StartupStep -eq 1) {
                     if ($script:StartupTag -eq "pt-BR") {
@@ -248,6 +250,10 @@ try {
                 }
             }
             catch { [void]$script:StartupErrors.Add("Startup step " + $script:StartupStep + ": " + $_.Exception.Message) }
+            if ($script:StartupStep -ne 2) {
+                # Screenshots and the text scan are test work, not WinTool work.
+                [void]$script:StartupHarness.Add(@($harnessStart, [int]$script:WinToolStartupStamp.ElapsedMilliseconds))
+            }
         })
     $script:StartupSteps.Start()
     $timer = New-Object System.Windows.Threading.DispatcherTimer
@@ -331,7 +337,14 @@ if ($null -ne $script:WinToolDispatcherGaps) {
     foreach ($gap in @($script:WinToolDispatcherGaps | Where-Object { $null -ne $_ -and [int]$_.GapMs -gt 200 })) {
         Write-Output ("Dispatcher gap over the 200 ms target: {0} ms during {1} at {2} ms; garbage collection {3} ms" -f [int]$gap.GapMs, [string]$gap.Work, [int]$gap.AtMs, $gap.GcMs)
     }
-    $over = @($script:WinToolDispatcherGaps | Where-Object { $null -ne $_ -and [int]$_.GapMs -gt $gapBudget })
+    $over = @($script:WinToolDispatcherGaps | Where-Object {
+            if ($null -eq $_ -or [int]$_.GapMs -le $gapBudget) { return $false }
+            $at = [int]$_.AtMs
+            foreach ($window in $script:StartupHarness) {
+                if ($at -ge [int]$window[0] -and $at -le ([int]$window[1] + 200)) { return $false }
+            }
+            return $true
+        })
 }
 if ($over.Count -gt 0) {
     $worst = $over | Sort-Object { [int]$_.GapMs } -Descending | Select-Object -First 1

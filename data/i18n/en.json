@@ -1619,5 +1619,6 @@
   "msg.startup-source-folder": "Startup folder",
   "msg.startup-source-folder-all": "Startup folder, all users",
   "msg.turned-on-font-ligatures-for-all-profiles": "Turned on font ligatures (calt, liga) for all Windows Terminal profiles.",
-  "msg.also-updated-n-profiles-with-own-font-features": " Also updated {0} profile(s) with their own font features."
+  "msg.also-updated-n-profiles-with-own-font-features": " Also updated {0} profile(s) with their own font features.",
+  "catalog.terminal.prompt.oh-my-zsh.name": "Oh My Zsh theme"
 }

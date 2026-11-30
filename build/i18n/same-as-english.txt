@@ -50,3 +50,4 @@ catalog.apps.category.communication.chip
 catalog.apps.category.runtimes.chip
 catalog.apps.category.runtimes.name
 msg.n-presets
+catalog.terminal.variant.powerlevel10k.pure.name
