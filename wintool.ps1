@@ -1,6 +1,6 @@
 #requires -Version 5.1
 <#
-    WinTool 1.0.0
+    WinTool 1.0.1
     A friendly Windows 11 setup helper.
     Copyright (c) 2026 Henrique
     SPDX-License-Identifier: MIT
@@ -15,7 +15,7 @@ param(
     [switch]$ShowConsole
 )
 
-$script:WinToolVersion = "1.0.0"
+$script:WinToolVersion = "1.0.1"
 $script:WinToolApplyProfile = $ApplyProfile
 $script:WinToolUnattended = [bool]$Unattended
 $script:WinToolShowConsole = [bool]$ShowConsole
@@ -4426,7 +4426,7 @@ $script:WinToolProfileBegin = "# >>> WinTool terminal setup >>>"
 $script:WinToolProfileEnd = "# <<< WinTool terminal setup <<<"
 
 if ([string]::IsNullOrWhiteSpace($script:WinToolVersion)) {
-    $script:WinToolVersion = "1.0.0"
+    $script:WinToolVersion = "1.0.1"
 }
 
 function Get-WinToolNote {
