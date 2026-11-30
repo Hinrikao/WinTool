@@ -927,6 +927,7 @@ function Complete-WinToolDriverRestore {
     )
     $action = $script:WinToolState.DriverPending
     if (-not $Ok) {
+        Write-WinToolLog -Message (Get-WinToolText "msg.restore-point-was-not-created-n" $ErrorMessage) -Level "warn" -Diagnostic
         $continue = Request-WinToolConfirmation -Message (Get-WinToolText "drivers.restore.missing" $ErrorMessage) -Title (Get-WinToolText "drivers.restore.title")
         if (-not $continue) {
             $script:WinToolState.DriverPending = $null
@@ -935,10 +936,10 @@ function Complete-WinToolDriverRestore {
             Write-WinToolLog -Message (Get-WinToolText "drivers.restore.notApplied") -Level "warn"
             return
         }
-        Write-WinToolLog -Message (Get-WinToolText "drivers.restore.continue") -Level "warn"
+        Write-WinToolLog -Message (Get-WinToolText "drivers.restore.continue") -Level "warn" -Diagnostic
     }
     else {
-        Write-WinToolLog -Message (Get-WinToolText "drivers.restore.created") -Level "ok"
+        Write-WinToolLog -Message (Get-WinToolText "drivers.restore.created") -Level "ok" -Diagnostic
         $script:WinToolState.RestorePointDone = $true
     }
     $script:WinToolState.DriverPending = $null

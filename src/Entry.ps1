@@ -19,7 +19,7 @@ function Invoke-WinToolUnattended {
     if ($tweakRecords.Count -gt 0) {
         Write-WinToolLog -Message (Get-WinToolText "msg.creating-a-restore-point-before-tweaks") -Level "info"
         Invoke-WinToolRestorePoint -Description (Get-WinToolText "msg.wintool-unattended-tweaks")
-        Write-WinToolLog -Message (Get-WinToolText "drivers.restore.created") -Level "ok"
+        Write-WinToolLog -Message (Get-WinToolText "drivers.restore.created") -Level "ok" -Diagnostic
         Invoke-WinToolTweakChange -Tweak $tweakRecords -Direction "Apply" -RestartExplorer $true
     }
 

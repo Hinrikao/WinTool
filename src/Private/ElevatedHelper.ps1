@@ -660,6 +660,7 @@ function Start-WinToolHelperScriptJobLocal {
         Done  = $false
         Ok    = $false
         Error = $null
+        Log   = [System.Collections.ArrayList]::Synchronized((New-Object System.Collections.ArrayList))
     })
     $runspace = New-WinToolHelperJobRunspace
     $powershell = [powershell]::Create()
@@ -758,7 +759,8 @@ function Start-WinToolHelperRestorePointJob {
     [void]$powershell.AddScript({
             param($Send, $Sync, $Description, $Client)
             try {
-                $result = & ([scriptblock]::Create([string]$Send)) $Client "restore-point" @{ description = [string]$Description } 180
+                $result = & ([scriptblock]::Create([string]$Send)) $Client "restore-point" @{ description = [string]$Description } 420
+                foreach ($entry in @($result.Logs)) { [void]$Sync.Log.Add(@([string]$entry.Level, [string]$entry.Message)) }
                 $Sync.Ok = [bool]$result.Ok
                 if (-not $Sync.Ok) {
                     $Sync.Error = [string]$result.Message
@@ -939,8 +941,17 @@ function Invoke-WinToolHelperHostCommand {
             }
             "restore-point" {
                 $description = [string](Get-WinToolHelperMessageProperty -Message $Message -Name "description")
-                Invoke-WinToolRestorePoint -Description $description
-                Write-WinToolHelperLine -Writer $Writer -Value @{ id = $id; type = "ok"; result = "done" }
+                $script:WinToolHelperLogCallback = {
+                    param($Text, $Level)
+                    Write-WinToolHelperLine -Writer $Writer -Value @{ id = $id; type = "log"; level = $Level; message = $Text }
+                }
+                try {
+                    Invoke-WinToolRestorePoint -Description $description
+                    Write-WinToolHelperLine -Writer $Writer -Value @{ id = $id; type = "ok"; result = "done" }
+                }
+                finally {
+                    $script:WinToolHelperLogCallback = $null
+                }
             }
             "run-script" {
                 $factory = [string](Get-WinToolHelperMessageProperty -Message $Message -Name "factory")
