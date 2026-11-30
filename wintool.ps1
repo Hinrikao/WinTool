@@ -31226,7 +31226,11 @@ function New-WinToolWindow {
     Register-WinToolUiEvent -Control $window -EventName "SourceInitialized" -Name "Keep the window hidden until it is painted" -Action {
         Hide-WinToolWindowUntilRendered -Window $script:WinToolWindow
     }
-    $null = Invoke-WinToolMeasuredWork -Name "xamlText" -Script { Set-WinToolXamlText -Root $window -SkipCollapsed }
+    # The XAML is written in English and CI checks it matches en.json, so an
+    # English window needs no text pass (it walks the tree for ~450 ms).
+    if ([string]$script:WinToolLanguage -ne "en") {
+        $null = Invoke-WinToolMeasuredWork -Name "xamlText" -Script { Set-WinToolXamlText -Root $window -SkipCollapsed }
+    }
     $null = Invoke-WinToolMeasuredWork -Name "init.Appearance" -Script { Initialize-WinToolAppearance }
     if (-not $DeferViews) {
         $null = Invoke-WinToolMeasuredWork -Name "init.Activity" -Script { Initialize-WinToolActivityView }
