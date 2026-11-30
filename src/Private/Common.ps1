@@ -6,7 +6,7 @@ $script:WinToolProfileBegin = "# >>> WinTool terminal setup >>>"
 $script:WinToolProfileEnd = "# <<< WinTool terminal setup <<<"
 
 if ([string]::IsNullOrWhiteSpace($script:WinToolVersion)) {
-    $script:WinToolVersion = "1.0.0"
+    $script:WinToolVersion = "1.0.1"
 }
 
 function Get-WinToolNote {
