@@ -179,6 +179,8 @@ function Invoke-WinToolRestoreStub {
     # handling runs for real.
     param([string]$Invoke, [string]$Fallback, [string]$Interval)
     $state = [System.Management.Automation.Runspaces.InitialSessionState]::CreateDefault2()
+    # The script calls Get-WinToolText for its messages.
+    $state.Commands.Add((New-Object System.Management.Automation.Runspaces.SessionStateFunctionEntry -ArgumentList "Get-WinToolText", 'param($Key) $rest = @($args); if ($rest.Count -gt 0) { return ($Key + " " + ($rest -join " ")) }; return $Key'))
     $runspace = [runspacefactory]::CreateRunspace($state)
     $runspace.Open()
     try {
@@ -190,8 +192,7 @@ function Invoke-WinToolRestoreStub {
         $sync = @{ Done = $false; Ok = $false; Error = $null }
         $powershell = [powershell]::Create()
         $powershell.Runspace = $runspace
-        # The script calls Get-WinToolText for its messages.
-        [void]$powershell.AddScript(('function Get-WinToolText { param($Key) $rest = @($args); if ($rest.Count -gt 0) { return ($Key + " " + ($rest -join " ")) }; return $Key }' + [Environment]::NewLine + (Get-WinToolRestorePointScript))).AddArgument($sync).AddArgument("WinTool compatibility stub")
+        [void]$powershell.AddScript((Get-WinToolRestorePointScript)).AddArgument($sync).AddArgument("WinTool compatibility stub")
         $null = $powershell.Invoke()
         $powershell.Dispose()
         return [pscustomobject]@{ Sync = $sync; Calls = ($calls -join ","); Log = (@($sync.Log | ForEach-Object { [string]$_[1] }) -join " | ") }

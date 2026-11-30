@@ -8332,7 +8332,10 @@ try {
                 $out = $class.InvokeMethod($Method, $in, $null)
                 return [int]$out["ReturnValue"]
             }
-            finally { $class.Dispose() }
+            finally {
+                # On a machine without the class, Dispose itself throws "Not found".
+                try { $class.Dispose() } catch { $null = $_ }
+            }
         }
     }
 
