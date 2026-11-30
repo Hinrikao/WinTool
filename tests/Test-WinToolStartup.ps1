@@ -419,8 +419,12 @@ if ($null -ne $script:WinToolDispatcherGaps) {
     $over = @($script:WinToolDispatcherGaps | Where-Object {
             if ($null -eq $_ -or [int]$_.GapMs -le $gapBudget) { return $false }
             $at = [int]$_.AtMs
+            # A gap is excluded when it overlaps harness work (screenshots,
+            # text scans): the heartbeat reports a gap when it ends, which
+            # can be well after the harness tick that caused it.
+            $began = $at - [int]$_.GapMs
             foreach ($window in $script:StartupHarness) {
-                if ($at -ge [int]$window[0] -and $at -le ([int]$window[1] + 200)) { return $false }
+                if ($at -ge [int]$window[0] -and $began -le ([int]$window[1] + 200)) { return $false }
             }
             return $true
         })
