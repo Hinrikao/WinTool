@@ -133,7 +133,7 @@ function Initialize-WinToolInstallView {
         $script:WinToolState.InstallBuilding = $true
         Update-WinToolAppChip
         Sync-WinToolAppCount
-        $pump = New-Object System.Windows.Threading.DispatcherTimer ([System.Windows.Threading.DispatcherPriority]::Background)
+        $pump = New-Object System.Windows.Threading.DispatcherTimer ([System.Windows.Threading.DispatcherPriority]::ApplicationIdle)
         $pump.Interval = [TimeSpan]::FromMilliseconds(1)
         Register-WinToolUiEvent -Control $pump -EventName "Tick" -Name "Install: build app cards" -Action {
             param($source)
@@ -1024,7 +1024,8 @@ function Update-WinToolAppFilter {
 }
 
 function Get-WinToolCheckedApp {
-    Complete-WinToolInstallBuildNow
+    # While cards are still being built the missing ones cannot be ticked,
+    # so the built cards are the whole selection.
     $selected = New-Object System.Collections.Generic.List[object]
     foreach ($row in @($script:WinToolState.AppRows)) {
         if ($row.Checkbox.IsChecked -eq $true) {

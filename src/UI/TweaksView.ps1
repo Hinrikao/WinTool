@@ -82,9 +82,9 @@ function Initialize-WinToolTweakView {
     Register-WinToolUiEvent -Control (Get-WinToolUi -Name "TweakScroll") -EventName "SizeChanged" -Name "Tweaks: layout (list)" -Action {
         Update-WinToolTweakLayout -Width (Get-WinToolTweakWidth)
     }
-    Register-WinToolUiEvent -Control (Get-WinToolUi -Name "NavTweaks") -EventName "Checked" -Name "Tweaks: read current state" -Action {
-        Start-WinToolTweakStateRead
-    }
+    # The state read starts from the nav follow-up after the page is drawn
+    # (Complete-WinToolNavFollowUp); starting its runspace inside the click
+    # delayed the first frame of the Tweaks page.
 }
 
 function New-WinToolTweakCard {
