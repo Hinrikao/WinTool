@@ -51,6 +51,9 @@ Add-Type -AssemblyName PresentationFramework
 Initialize-WinToolLocale -Language en -Force | Out-Null
 
 Add-Type -AssemblyName PresentationFramework
+# DispatcherTimer lives in WindowsBase, which PresentationFramework does not
+# always load before the first lookup.
+Add-Type -AssemblyName WindowsBase
 $script:LifecycleStart = [DateTime]::UtcNow
 $script:LifecycleMarker = $Marker
 $script:LifecycleClose = $CloseAfterSeconds
