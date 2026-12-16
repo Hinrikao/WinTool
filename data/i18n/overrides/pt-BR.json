@@ -54,6 +54,7 @@
   "catalog.apps.dotnet-desktop-8.description": "Executa aplicativos de desktop construídos com.NET 8.",
   "catalog.apps.dotnet-sdk.description": "Construa e execute aplicativos.NET 8.",
   "catalog.apps.edge.description": "O navegador do Windows. Útil para reparar ou reinstalá-lo.",
+  "catalog.apps.klakk.description": "Ouça sons de teclado ao digitar. Teste por três dias e depois compre uma única vez. Instalador sem assinatura digital.",
   "catalog.apps.waterfox.description": "Um fork do Firefox focado em privacidade, sem telemetria.",
   "catalog.apps.zen-browser.description": "Um navegador calmo baseado no Firefox, com espaços de trabalho e uma barra lateral.",
   "catalog.drivers.gpu.intel.note": "Assistente oficial de drivers da Intel, pelo winget.",

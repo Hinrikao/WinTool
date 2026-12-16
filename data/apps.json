@@ -1004,6 +1004,14 @@
           "tags": ["windows"]
         },
         {
+          "id": "klakk",
+          "name": "Klakk",
+          "description": "Play keyboard sounds as you type. Three-day trial, then a one-time purchase. Unsigned installer.",
+          "wingetId": "Klakk.Klakk",
+          "scope": "user",
+          "tags": ["keyboard", "typing", "sound", "audio"]
+        },
+        {
           "id": "7zip",
           "icon": "7zip.png",
           "name": "7-Zip",
